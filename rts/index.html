@@ -54,7 +54,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <div id="hint"></div>
 <div id="deploy">
   <h3>部署 <span class="cnt" id="dcnt"></span></h3>
-  <div id="theme">画风 <button class="btn wood" data-th="sg">三国Q版</button><button class="btn wood" data-th="sg2">三国精细</button><button class="btn wood" data-th="px">三国像素</button><button class="btn wood" data-th="mh">魔幻</button></div>
+  <div id="theme">画风 <button class="btn wood" data-th="sg">三国Q版</button><button class="btn wood" data-th="sg2">三国精细</button><button class="btn wood" data-th="px">三国像素</button><button class="btn wood" data-th="mh">魔幻</button><button class="btn wood" data-th="old">最早版</button></div>
   <div class="cards" id="cards"></div>
   <div class="tip">点一个兵种，再点下方虚线框里的空地放下。点已经放下的部队可以收回。</div>
   <button class="btn wood" id="auto">自动部署</button>
@@ -117,6 +117,7 @@ const THEMES = {
   sg: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
   sg2: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
   px: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
+  old: { side: ['我军', '敌军'], p: { inf: '长矛兵', arc: '弓手', cav: '骑兵' }, e: { inf: '长矛兵', arc: '弓手', cav: '骑兵' } },
   mh: { side: ['王国', '兽人'], p: { inf: '王国枪兵', arc: '长弓手', cav: '重甲骑士' }, e: { inf: '兽人斧兵', arc: '投矛手', cav: '狼骑兵' } },
 };
 let TH = new URLSearchParams(location.search).get('theme');
@@ -548,7 +549,7 @@ let pat = null, patD = null, patTh = null;
 function drawGround() {
   ctx.save();
   ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z * SQ, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z * SQ));
-  const G = TH === 'mh' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patTh = TH; }
+  const G = TH === 'mh' || TH === 'old' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patTh = TH; }
   if (!pat && ready(G)) pat = ctx.createPattern(G, 'repeat');
   if (!patD && ready(DIRT)) patD = ctx.createPattern(DIRT, 'repeat');
   ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
