@@ -124,7 +124,7 @@ const THEMES = {
   mh: { side: ['王国', '兽人'], p: { inf: '王国枪兵', arc: '长弓手', cav: '重甲骑士' }, e: { inf: '兽人斧兵', arc: '投矛手', cav: '狼骑兵' } },
 };
 let TH = new URLSearchParams(location.search).get('theme');
-if (!THEMES[TH]) TH = 'fx';   // 默认：奇幻骑士（重装骑士 vs 哥布林骑士）
+if (!THEMES[TH]) TH = 'sg';   // 定稿：三国Q版（8方向动画）
 function setTheme(th) {
   TH = th; try { localStorage.setItem('rtsTheme', th); } catch (e) { }
   for (const k in THEMES[th].p) T[k].nm = THEMES[th].p[k];
