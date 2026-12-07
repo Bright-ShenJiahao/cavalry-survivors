@@ -95,12 +95,38 @@ function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H 
 addEventListener('resize', resize); resize();
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rand = (a, b) => a + Math.random() * (b - a);
 const wrap = a => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
-const SQ = 0.72, FIELD = { w: 1800, h: 1400 };
-const ZONE = { p: { x0: 250, x1: 1550, y0: 980, y1: 1250 }, e: { x0: 250, x1: 1550, y0: 180, y1: 450 } };
-const cam = { x: 900, y: 760, z: 1 };
+const SQ = 0.72, FIELD = { w: 3600, h: 2800 };   // 地图扩大到 2 倍，部署区在中间
+const ZONE = { p: { x0: 1050, x1: 2550, y0: 1650, y1: 1920 }, e: { x0: 1050, x1: 2550, y0: 880, y1: 1150 } };
+const cam = { x: 1800, y: 1400, z: 1 };
 const toScr = (x, y, h = 0) => [(x - cam.x) * cam.z + W / 2, ((y - cam.y) * SQ - h) * cam.z + H / 2];
 const toWorld = (sx, sy) => [(sx - W / 2) / cam.z + cam.x, (sy - H / 2) / cam.z / SQ + cam.y];
-function fitCam() { const pw = W < 700 && H > W ? 0 : 210; cam.z = clamp(Math.min((W - pw) / 1400, H / (1150 * SQ)), 0.45, 2.2); cam.x = 900 - pw / 2 / cam.z; cam.y = 760; }
+
+// ===== 地形：山坡（高度）+ 树林（可破坏） =====
+const HILLS = [[1000, 1400, 400, 70], [2650, 1380, 340, 55], [1800, 760, 300, 40], [1750, 2080, 280, 35], [500, 620, 360, 60], [3100, 2250, 360, 60], [3150, 500, 280, 45], [450, 2300, 300, 50]];
+function Hgt(x, y) {   // 地面高度（像素），山顶最高
+  let h = 0;
+  for (const [hx, hy, r, hh] of HILLS) { const d = Math.hypot(x - hx, y - hy); if (d < r) h += hh * (0.5 + 0.5 * Math.cos(Math.PI * d / r)); }
+  return h;
+}
+function slopeF(x, y, dx, dy) { const L = Math.hypot(dx, dy) || 1, s = (Hgt(x + dx / L * 10, y + dy / L * 10) - Hgt(x, y)) / 10; return clamp(1 - s * 2.5, 0.65, 1.3); }   // 上坡慢、下坡快
+function hiMul(a, b) { const d = Hgt(a.x, a.y) - Hgt(b.x, b.y); return d > 10 ? 1.25 : d < -10 ? 0.85 : 1; }   // 居高临下
+let TREES = [], TGRID = new Map(); const TC = 80;
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+function makeTrees() {
+  const r = rng(7); TREES = []; TGRID = new Map();
+  const groves = [[560, 1300, 230, 34], [3060, 1520, 240, 34], [1800, 1400, 90, 7], [1150, 2200, 210, 22], [2450, 640, 210, 22], [2450, 2250, 180, 16], [1100, 640, 180, 16], [3300, 2600, 200, 18], [300, 2650, 180, 14]];
+  const bad = (x, y) => Object.values(ZONE).some(z => x > z.x0 - 30 && x < z.x1 + 30 && y > z.y0 - 30 && y < z.y1 + 30);
+  for (const [cx, cy, rad, n] of groves) for (let i = 0; i < n * 3 && TREES.filter(t => t.g === cx).length < n; i++) {
+    const a = r() * TAU, d = Math.sqrt(r()) * rad, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d * 0.8;
+    if (bad(x, y) || TREES.some(t => Math.hypot(t.x - x, t.y - y) < 26)) continue;
+    TREES.push({ x, y, g: cx, kind: (r() * 4) | 0, hp: 90, max: 90, st: 'ok', t: 0, shake: 0, fl: r() < 0.5 ? 1 : -1 });
+  }
+  for (const t of TREES) { const k = ((t.x / TC) | 0) + ',' + ((t.y / TC) | 0); let a = TGRID.get(k); if (!a) TGRID.set(k, a = []); a.push(t); }
+}
+function treesNear(x, y, r, fn) { const x0 = Math.floor((x - r) / TC), x1 = Math.floor((x + r) / TC), y0 = Math.floor((y - r) / TC), y1 = Math.floor((y + r) / TC); for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const a = TGRID.get(i + ',' + j); if (a) for (const t of a) if (t.st === 'ok' && Math.hypot(t.x - x, t.y - y) < r) fn(t); } }
+function inForest(x, y) { let f = false; treesNear(x, y, 24, () => f = true); return f; }
+function hurtTree(t, dmg) { if (t.st !== 'ok') return; t.hp -= dmg; t.shake = 0.25; if (t.hp <= 0) { t.st = 'fall'; t.t = 0; } }
+function fitCam() { const pw = W < 700 && H > W ? 0 : 210; cam.z = clamp(Math.min((W - pw) / 1500, H / (1250 * SQ)), 0.3, 2.2); cam.x = 1800 - pw / 2 / cam.z; cam.y = 1400; }
 
 // ===== 图 =====
 const ready = im => im && im.complete && im.naturalWidth > 0;
@@ -140,24 +166,25 @@ const sect = a => { const s = ((Math.round(Math.atan2(Math.sin(a) * SQ, Math.cos
 
 // ===== 兵种 =====
 const T = {
-  inf: { nm: '长矛兵', ic: '矛', d: '正面顶住骑兵冲锋；怕被夹击', mor: 100, spr: 'immortal', sc: 1.05, hp: 70, dmg: 10, reach: 6, spd: 55, cd: 1.0, n: 16, cols: 4, gap: 15, r: 7 },
-  arc: { nm: '弓手', ic: '弓', d: '站在后面放箭；被近身就慌', mor: 75, spr: 'spara', sc: 1, hp: 40, dmg: 7, rng: 240, spd: 52, cd: 1.8, n: 12, cols: 6, gap: 14, r: 7, ranged: true },
-  cav: { nm: '骑兵', ic: '马', d: '绕侧后冲锋；别正面撞枪阵', mor: 90, spr: { p: 'comp8', e: 'pcav8' }, hp: 120, dmg: 12, reach: 8, spd: 150, cd: 0.9, n: 8, cols: 4, gap: 26, r: 12, cav: true },
+  inf: { nm: '长矛兵', ic: '矛', d: '正面顶住骑兵冲锋；怕被夹击', mor: 100, spr: 'immortal', sc: 1.05, hp: 175, dmg: 10, reach: 6, spd: 55, cd: 1.0, n: 16, cols: 4, gap: 15, r: 7 },
+  arc: { nm: '弓手', ic: '弓', d: '站在后面放箭；被近身就慌', mor: 75, spr: 'spara', sc: 1, hp: 100, dmg: 7, rng: 240, spd: 52, cd: 1.8, n: 12, cols: 6, gap: 14, r: 7, ranged: true },
+  cav: { nm: '骑兵', ic: '马', d: '绕侧后冲锋；别正面撞枪阵', mor: 90, spr: { p: 'comp8', e: 'pcav8' }, hp: 300, dmg: 12, reach: 8, spd: 150, cd: 0.9, n: 8, cols: 4, gap: 26, r: 12, cav: true },
 };
 let ARMY = { inf: 3, arc: 2, cav: 2 };   // 双方编制一样（奇幻骑士画风只有骑兵）
 
 // ===== 状态 =====
 let S;
 function newGame() {
+  makeTrees();
   ARMY = TH === 'fx' ? { cav: 4 } : { inf: 3, arc: 2, cav: 2 };
   S = { phase: 'deploy', t: 0, squads: [], units: [], arrows: [], marks: [], texts: [], pool: { ...ARMY }, pick: null, over: false, pause: false, slow: false, drawMode: false };
   // 敌军预先摆好：前排近战，后排弓手，两翼骑兵
   const e = (type, x, y) => makeSquad('e', type, x, y, Math.PI / 2);
-  if (TH === 'fx') { for (const x of [450, 750, 1050, 1350]) e('cav', x, 360); }
+  if (TH === 'fx') { for (const x of [1350, 1650, 1950, 2250]) e('cav', x, 1060); }
   else {
-    e('inf', 620, 400); e('inf', 900, 400); e('inf', 1180, 400);
-    e('arc', 760, 290); e('arc', 1040, 290);
-    e('cav', 380, 330); e('cav', 1420, 330);
+    e('inf', 1520, 1100); e('inf', 1800, 1100); e('inf', 2080, 1100);
+    e('arc', 1660, 960); e('arc', 1940, 960);
+    e('cav', 1260, 1030); e('cav', 2340, 1030);
   }
   fitCam(); renderDeploy(); ui();
 }
@@ -195,12 +222,12 @@ function nearestEnemy(u, r, pref) {
 const say = (x, y, txt, col) => S.texts.push({ x, y, txt, col, t: 0 });
 // 从哪边挨打：0 正面、1 侧面、2 背后（按部队朝向算）
 function side(att, def) { if (def.sq.rout) return 2; const d = Math.abs(wrap(Math.atan2(att.y - def.y, att.x - def.x) - def.sq.f)); return d < Math.PI / 3 ? 0 : d < Math.PI * 2 / 3 ? 1 : 2; }
-const SIDE_DMG = [1, 1.3, 1.6], SIDE_MOR = [0.25, 0.7, 1.4];
+const SIDE_DMG = [1, 1.3, 1.6], SIDE_MOR = [0.12, 0.35, 0.8];   // 拼杀拉长后，单次挨打掉的士气相应减少
 function hit(o, dmg, kx, ky, push) {
   if (o.dead) return;
   o.hp -= dmg; o.flash = 0.12;
   if (push) { o.x += kx * push; o.y += ky * push; if ((o.stunImm || 0) <= S.t) { o.stun = 0.45; o.stunImm = S.t + 2; } }   // 被撞开会踉跄一下，2 秒内不会再被撞晕
-  if (o.hp <= 0) { o.sq.mor -= 55 / T[o.type].n; o.dead = true; o.fly = 1.4; o.rot = rand(-2, 2); o.vx = kx * 60; o.vy = ky * 60; S.marks.push({ x: o.x, y: o.y, t: 0, k: 'blood' }); }
+  if (o.hp <= 0) { o.sq.mor -= 27 / T[o.type].n; o.dead = true; o.fly = 1.4; o.rot = rand(-2, 2); o.vx = kx * 60; o.vy = ky * 60; S.marks.push({ x: o.x, y: o.y, t: 0, k: 'blood' }); }
 }
 function updUnit(u, dt) {
   const d = T[u.type], sq = u.sq;
@@ -221,7 +248,7 @@ function updUnit(u, dt) {
   if (u.rt <= 0 || (u.tgt && u.tgt.dead)) {
     u.rt = rand(0.3, 0.6);
     if (sq.mode === 'charge') u.tgt = nearestEnemy(u, 3000, d.cav ? 'arc' : null);   // 骑兵冲锋时优先找弓手
-    else if (d.ranged) u.tgt = nearestEnemy(u, d.rng);
+    else if (d.ranged) u.tgt = nearestEnemy(u, d.rng + 60);
     else u.tgt = nearestEnemy(u, sq.mode === 'move' ? 22 : d.cav ? 140 : 60);   // 停住时：步兵迎击身边的敌人，骑兵会去截住靠近的敌人
   }
   const t = u.tgt && !u.tgt.dead ? u.tgt : null;
@@ -231,13 +258,14 @@ function updUnit(u, dt) {
     const dist = Math.hypot(t.x - u.x, t.y - u.y);
     if (d.ranged) {
       if (dist > d.rng * 0.92 && sq.mode === 'charge') { gx = t.x; gy = t.y; }
-      else { const p = slotPos(sq, u.i); gx = sq.mode === 'charge' ? u.x : p[0]; gy = sq.mode === 'charge' ? u.y : p[1]; fight = dist <= d.rng; }
+      else { const p = slotPos(sq, u.i); gx = sq.mode === 'charge' ? u.x : p[0]; gy = sq.mode === 'charge' ? u.y : p[1]; fight = dist <= d.rng + Math.max(0, Hgt(u.x, u.y) - Hgt(t.x, t.y)) * 2; }
     } else { gx = t.x; gy = t.y; stopAt = u.r + t.r + d.reach - 2; fight = dist <= u.r + t.r + d.reach; }
   } else { const p = slotPos(sq, u.i); gx = p[0]; gy = p[1]; }
   // 移动：步兵直接走，骑兵有加速度和转向（越快转得越慢）
   const dx = gx - u.x, dy = gy - u.y, dd = Math.hypot(dx, dy);
   if (d.cav) {
-    const want = dd > stopAt + 4 ? d.spd * (sq.mode === 'move' && !t ? clamp(dd / 120, 0.25, 1) : 1) : 0;
+    const forest = inForest(u.x, u.y), want = dd > stopAt + 4 ? d.spd * slopeF(u.x, u.y, Math.cos(u.a), Math.sin(u.a)) * (forest ? 0.4 : 1) * (sq.mode === 'move' && !t ? clamp(dd / 120, 0.25, 1) : 1) : 0;
+    if (forest && u.v > 50) treesNear(u.x, u.y, 18, tr => hurtTree(tr, u.v * dt * 0.35));   // 骑兵冲进树林会撞坏树
     const ta = Math.atan2(dy, dx), turn = 3.2 * (1 - 0.6 * u.v / d.spd);
     if (dd > 2) u.a += clamp(wrap(ta - u.a), -turn * dt, turn * dt);
     const face = Math.cos(wrap(ta - u.a));
@@ -245,7 +273,7 @@ function updUnit(u, dt) {
     u.x += Math.cos(u.a) * u.v * dt; u.y += Math.sin(u.a) * u.v * dt;
     u.anim += u.v * dt * 0.06;
   } else if (dd > stopAt) {
-    const sp = Math.min(d.spd, dd / dt * 0.5);
+    const tf = slopeF(u.x, u.y, dx, dy) * (inForest(u.x, u.y) ? 0.6 : 1), sp = Math.min(d.spd * tf, dd / dt * 0.5);
     u.x += dx / dd * sp * dt; u.y += dy / dd * sp * dt; u.a = Math.atan2(dy, dx); u.wk += sp * dt * 0.11; u.v = sp;
   } else { u.v = 0; if (t) u.a = Math.atan2(t.y - u.y, t.x - u.x); else u.a = sq.f; }
   // 打
@@ -254,23 +282,25 @@ function updUnit(u, dt) {
     const kx = (t.x - u.x) / (Math.hypot(t.x - u.x, t.y - u.y) || 1), ky = (t.y - u.y) / (Math.hypot(t.x - u.x, t.y - u.y) || 1);
     if (d.ranged) {
       const dist = Math.hypot(t.x - u.x, t.y - u.y);
-      S.arrows.push({ x0: u.x, y0: u.y, x1: t.x + rand(-6, 6), y1: t.y + rand(-6, 6), t: 0, T: dist / 300 + 0.25, h: dist * 0.22 + 20, tgt: t, dmg: d.dmg, team: u.team });
+      S.arrows.push({ x0: u.x, y0: u.y, x1: t.x + rand(-6, 6), y1: t.y + rand(-6, 6), t: 0, T: dist / 300 + 0.25, h: dist * 0.22 + 20, tgt: t, dmg: d.dmg * hiMul(u, t), team: u.team, h0: Hgt(u.x, u.y), h1: Hgt(t.x, t.y) });
       u.a = Math.atan2(t.y - u.y, t.x - u.x);
     } else {
       const sd = side(u, t), wv = sq.mor < 40 ? 0.85 : 1;   // 动摇的部队打得软
-      if (d.cav && u.v > d.spd * 0.6) {
+      const hm = hiMul(u, t); if (hm > 1 && (!sq.hiT || S.t - sq.hiT > 4)) { sq.hiT = S.t; say(u.x, u.y, '居高临下!', '#bfe6ff'); }
+      if (d.cav && u.v > d.spd * 0.6 && !inForest(u.x, u.y)) {
         if (t.type === 'inf' && sd === 0 && t.sq.mode !== 'move' && !t.sq.rout) {   // 正面撞上长矛阵：吃大亏，冲锋被顶住
           hit(u, T.inf.dmg * 2.5, -kx, -ky, 0); hit(t, d.dmg * 0.8, kx, ky, 0);
           u.v = 0; u.stun = 0.6; sq.mor -= 4;
           if (!sq.braceT || S.t - sq.braceT > 2) { sq.braceT = S.t; say(t.x, t.y, '枪阵!', '#ffd860'); }
         } else {   // 骑兵冲锋撞阵：伤害翻倍并撞开，自己掉速；侧面背后更狠
-          hit(t, d.dmg * 2.6 * SIDE_DMG[sd] * wv, kx, ky, t.type === 'cav' ? 8 : 22); u.v *= 0.55; u.cd = 0.35; u.atkT = S.t;
+          hit(t, d.dmg * 2.6 * SIDE_DMG[sd] * wv * hm, kx, ky, t.type === 'cav' ? 8 : 22); u.v *= 0.55; u.cd = 0.35; u.atkT = S.t;
           t.sq.mor -= 3 + 3 * sd;
           if (sd && (!sq.flankT || S.t - sq.flankT > 2)) { sq.flankT = S.t; say(t.x, t.y, sd === 2 ? '背后冲锋!' : '侧翼冲锋!', '#ffb060'); }
           let n = 0; near(t.x, t.y, 24, o => { if (o.team !== u.team && o !== t && n < 2) { n++; hit(o, d.dmg * 0.6, kx, ky, 10); } });
         }
       } else {
-        hit(t, d.dmg * SIDE_DMG[sd] * wv * (u.type === 'inf' && t.type === 'cav' ? 1.5 : 1), kx, ky, 0);
+        hit(t, d.dmg * SIDE_DMG[sd] * wv * hm * (u.type === 'inf' && t.type === 'cav' ? 1.5 : 1), kx, ky, 0);
+        if (Math.random() < 0.3) treesNear(t.x, t.y, 16, tr => hurtTree(tr, 5));   // 旁边砍杀会砍到树
         t.sq.mor -= SIDE_MOR[sd];
       }
     }
@@ -345,11 +375,14 @@ function update(dt) {
     ar.t += dt;
     if (ar.t >= ar.T && !ar.done) {
       ar.done = true;
-      if (ar.tgt && !ar.tgt.dead && Math.hypot(ar.tgt.x - ar.x1, ar.tgt.y - ar.y1) < 16) { hit(ar.tgt, ar.dmg, 0, 0, 0); ar.tgt.sq.mor -= 0.15; }
+      let tree = null; if (Math.random() < 0.35) treesNear(ar.x1, ar.y1, 24, tr => { if (!tree) tree = tr; });
+      if (tree) { hurtTree(tree, ar.dmg * 1.5); S.marks.push({ x: ar.x1, y: ar.y1, t: 0, k: 'stuck', a: Math.atan2(ar.y1 - ar.y0, ar.x1 - ar.x0) }); }
+      else if (ar.tgt && !ar.tgt.dead && Math.hypot(ar.tgt.x - ar.x1, ar.tgt.y - ar.y1) < 16) { hit(ar.tgt, ar.dmg, 0, 0, 0); ar.tgt.sq.mor -= 0.08; }
       else { let hitU = null; near(ar.x1, ar.y1, 12, o => { if (!hitU && o.team !== ar.team && Math.hypot(o.x - ar.x1, o.y - ar.y1) < 10) hitU = o; }); if (hitU) hit(hitU, ar.dmg, 0, 0, 0); else S.marks.push({ x: ar.x1, y: ar.y1, t: 0, k: 'stuck', a: Math.atan2(ar.y1 - ar.y0, ar.x1 - ar.x0) }); }
     }
   }
   S.arrows = S.arrows.filter(a => !a.done);
+  for (const t of TREES) { if (t.shake > 0) t.shake -= dt; if (t.st === 'fall') { t.t += dt; if (t.t > 0.7) { t.st = 'log'; t.t = 0; } } else if (t.st === 'log') { t.t += dt; if (t.t > 25) t.st = 'stump'; } }
   for (const m of S.marks) m.t += dt;
   S.marks = S.marks.filter(m => m.t < (m.k === 'order' ? 1 : 8));
   ui();
@@ -402,7 +435,7 @@ function placeSquad(type, x, y) {
   renderDeploy();
 }
 function autoDeploy() {   // 前排近战，后排弓手，两翼骑兵
-  const spots = { inf: [[620, 1040], [900, 1040], [1180, 1040]], arc: [[760, 1160], [1040, 1160]], cav: TH === 'fx' ? [[450, 1080], [750, 1080], [1050, 1080], [1350, 1080]] : [[380, 1100], [1420, 1100]] };
+  const spots = { inf: [[1520, 1700], [1800, 1700], [2080, 1700]], arc: [[1660, 1840], [1940, 1840]], cav: TH === 'fx' ? [[1350, 1740], [1650, 1740], [1950, 1740], [2250, 1740]] : [[1260, 1770], [2340, 1770]] };
   for (const k of Object.keys(S.pool)) {
     for (const p of spots[k]) {
       if (!S.pool[k]) break;
@@ -417,7 +450,7 @@ function startBattle() {
   if (!S.squads.some(s => s.team === 'p')) autoDeploy();
   S.phase = 'battle'; selectType('all');
   document.getElementById('deploy').hidden = true; document.getElementById('bar').hidden = false;
-  fitCam(); cam.x = 900; ui();
+  fitCam(); cam.x = 1800; ui();
 }
 function renderDeploy() {
   const el = document.getElementById('cards');
@@ -494,7 +527,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys[e.code] = false);
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
-function zoomAt(sx, sy, k) { const [wx, wy] = toWorld(sx, sy); cam.z = clamp(cam.z * k, 0.4, 3); const [nx, ny] = toWorld(sx, sy); cam.x += wx - nx; cam.y += wy - ny; }
+function zoomAt(sx, sy, k) { const [wx, wy] = toWorld(sx, sy); cam.z = clamp(cam.z * k, 0.22, 3); const [nx, ny] = toWorld(sx, sy); cam.x += wx - nx; cam.y += wy - ny; }
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag = null; return; }
@@ -561,7 +594,7 @@ function drawGround() {
   ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
   if (patD) {   // 几块踩秃的地
     ctx.globalAlpha = 0.55; ctx.fillStyle = patD;
-    for (const [x, y, r] of [[500, 700, 120], [1300, 760, 150], [900, 620, 90], [1100, 1050, 80], [350, 300, 100]]) { ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.8, 0.3, 0, TAU); ctx.fill(); }
+    for (const [x, y, r] of [[1500, 1400, 160], [2200, 1450, 190], [1850, 1300, 110], [2000, 1700, 90], [700, 2000, 150], [2900, 900, 170], [3200, 1900, 120], [400, 400, 140]]) { ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.8, 0.3, 0, TAU); ctx.fill(); }
     ctx.globalAlpha = 1;
   }
   ctx.fillStyle = 'rgba(0,0,0,.25)';   // 战场外面压暗
@@ -589,8 +622,42 @@ function drawGround() {
   }
   ctx.restore();
 }
+
+function drawHills() {   // 山坡：一层层台地，越高越亮，台阶边缘是暗色坡面
+  const z = cam.z, L = 7;
+  for (const [hx, hy, r, hh] of HILLS) {
+    const c = toScr(hx, hy); if (c[0] < -r * z * 1.3 || c[0] > W + r * z * 1.3 || c[1] < -r * z || c[1] > H + r * z) continue;
+    for (let l = 1; l <= L; l++) {
+      const hl = hh * l / L, d = r * Math.acos(clamp(2 * hl / hh - 1, -1, 1)) / Math.PI; if (d < 4) continue;
+      const lo = toScr(hx, hy, hl - hh / L), hi = toScr(hx, hy, hl);
+      ctx.fillStyle = 'rgba(80,60,20,.16)'; ctx.beginPath(); ctx.ellipse(lo[0], lo[1] + 1, d * z, d * z * SQ, 0, 0, Math.PI); ctx.fill();   // 坡面：只画朝向镜头的下半圈（暗）
+      ctx.fillStyle = `rgba(255,252,210,${0.06 + 0.025 * l})`; ctx.beginPath(); ctx.ellipse(hi[0], hi[1], d * z, d * z * SQ, 0, 0, TAU); ctx.fill();   // 台面（越高越亮）
+      ctx.strokeStyle = 'rgba(60,45,15,.18)'; ctx.lineWidth = Math.max(1, z * 0.8); ctx.beginPath(); ctx.ellipse(hi[0], hi[1], d * z, d * z * SQ, 0, 0, Math.PI); ctx.stroke();
+    }
+  }
+}
+const TREEIMG = {};   // AI 出图到了以后放 sprites/trees/{种类}_{状态}.png，这里自动换上
+for (let k = 0; k < 4; k++) for (const st of ['ok', 'hurt', 'log', 'stump']) { const im = new Image(); im.src = `sprites/trees/${k}_${st}.png`; TREEIMG[k + st] = im; }
+const TREECOL = [['#2f6b3a', '#3f8a48'], ['#3c9a3c', '#58b84c'], ['#245a2c', '#33753a'], ['#8a9a30', '#c0b040']];
+function drawTree(t) {
+  const z = cam.z, p = toScr(t.x, t.y, Hgt(t.x, t.y)); if (p[0] < -80 || p[0] > W + 80 || p[1] < -140 || p[1] > H + 40) return;
+  const st = t.st === 'ok' ? (t.hp < t.max * 0.5 ? 'hurt' : 'ok') : t.st === 'fall' ? 'ok' : t.st;
+  const im = TREEIMG[t.kind + st], sh = t.shake > 0 ? Math.sin(t.shake * 60) * 2 * z : 0;
+  ctx.save(); ctx.translate(p[0] + sh, p[1]); if (t.fl < 0) ctx.scale(-1, 1);
+  if (t.st === 'fall') ctx.rotate(Math.min(1, t.t / 0.7) ** 2 * Math.PI / 2 * 0.95);
+  if (ready(im)) { const h = (st === 'log' || st === 'stump' ? 30 : 70) * z, w = im.width / im.height * h; ctx.drawImage(im, -w / 2, -h + 4 * z, w, h); ctx.restore(); return; }
+  // 临时画法（等 AI 树图）
+  const [c1, c2] = TREECOL[t.kind], o = '#15200f';
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(0, 0, 14 * z, 6 * z, 0, 0, TAU); ctx.fill();
+  if (st === 'stump') { ctx.fillStyle = '#6b4526'; ctx.strokeStyle = o; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(0, -3 * z, 6 * z, 4 * z, 0, 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore(); return; }
+  if (st === 'log') { ctx.fillStyle = '#6b4526'; ctx.strokeStyle = o; ctx.lineWidth = 1.5; ctx.fillRect(-4 * z, -6 * z, 44 * z, 7 * z); ctx.strokeRect(-4 * z, -6 * z, 44 * z, 7 * z); ctx.fillStyle = c1; ctx.beginPath(); ctx.arc(40 * z, -6 * z, 12 * z, 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore(); return; }
+  ctx.fillStyle = '#6b4526'; ctx.strokeStyle = o; ctx.lineWidth = 1.5; ctx.fillRect(-3 * z, -22 * z, 6 * z, 22 * z); ctx.strokeRect(-3 * z, -22 * z, 6 * z, 22 * z);
+  const k = st === 'hurt' ? 0.75 : 1;
+  for (const [dx, dy, r, c] of [[-8, -34, 13, c1], [8, -36, 13, c1], [0, -48, 15, c2]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(dx * z * k, dy * z, r * z * k, 0, TAU); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+}
 function drawUnit(u) {
-  const d = T[u.type], z = cam.z, p = toScr(u.x, u.y);
+  const d = T[u.type], z = cam.z, p = toScr(u.x, u.y, Hgt(u.x, u.y));
   if (p[0] < -60 || p[0] > W + 60 || p[1] < -80 || p[1] > H + 60) return;
   const alpha = u.dead ? clamp(u.fly, 0, 1) : 1;
   if (alpha <= 0) return;
@@ -660,8 +727,9 @@ function drawUnit(u) {
 function drawArrows() {
   ctx.strokeStyle = '#2a1c10'; ctx.lineWidth = Math.max(1, 1.4 * cam.z);
   for (const a of S.arrows) {
-    const k = a.t / a.T, x = a.x0 + (a.x1 - a.x0) * k, y = a.y0 + (a.y1 - a.y0) * k, h = Math.sin(Math.PI * k) * a.h + 14 * (1 - k);
-    const k2 = Math.min(1, k + 0.04), x2 = a.x0 + (a.x1 - a.x0) * k2, y2 = a.y0 + (a.y1 - a.y0) * k2, h2 = Math.sin(Math.PI * k2) * a.h + 14 * (1 - k2);
+    const g = (kk) => (a.h0 || 0) + ((a.h1 || 0) - (a.h0 || 0)) * kk;
+    const k = a.t / a.T, x = a.x0 + (a.x1 - a.x0) * k, y = a.y0 + (a.y1 - a.y0) * k, h = Math.sin(Math.PI * k) * a.h + 14 * (1 - k) + g(k);
+    const k2 = Math.min(1, k + 0.04), x2 = a.x0 + (a.x1 - a.x0) * k2, y2 = a.y0 + (a.y1 - a.y0) * k2, h2 = Math.sin(Math.PI * k2) * a.h + 14 * (1 - k2) + g(k2);
     const p = toScr(x, y, h), q = toScr(x2, y2, h2), ang = Math.atan2(q[1] - p[1], q[0] - p[0]), L = 7 * cam.z;
     ctx.beginPath(); ctx.moveTo(p[0] - Math.cos(ang) * L, p[1] - Math.sin(ang) * L); ctx.lineTo(p[0] + Math.cos(ang) * L * (TH === 'mh' && a.team === 'e' ? 1.8 : 1), p[1] + Math.sin(ang) * L * (TH === 'mh' && a.team === 'e' ? 1.8 : 1)); ctx.stroke();
   }
@@ -669,7 +737,7 @@ function drawArrows() {
 function drawBanners() {   // 每支部队头上一面旗：兵种 + 剩余人数，点它选中
   for (const s of S.squads) {
     const a = alive(s); if (!a.length) continue;
-    const c = centroid(s), p = toScr(c[0], c[1]), k = Math.min(1.4, Math.max(0.8, cam.z)), y = p[1] - 46 * k;
+    const c = centroid(s), p = toScr(c[0], c[1], Hgt(c[0], c[1])), k = Math.min(1.4, Math.max(0.8, cam.z)), y = p[1] - 46 * k;
     const col = s.rout ? '#666' : s.team === 'p' ? '#2f5fb8' : '#a8322a';
     ctx.strokeStyle = '#2a1a0a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p[0] - 10 * k, y - 10 * k); ctx.lineTo(p[0] - 10 * k, y + 16 * k); ctx.stroke();
     ctx.fillStyle = col; ctx.fillRect(p[0] - 10 * k, y - 10 * k, 24 * k, 16 * k);
@@ -705,8 +773,9 @@ function render() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   drawGround();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const list = S.units.filter(u => !u.dead || u.fly > 0).sort((a, b) => a.y - b.y);
-  for (const u of list) drawUnit(u);
+  drawHills();
+  const list = S.units.filter(u => !u.dead || u.fly > 0).concat(TREES).sort((a, b) => a.y - b.y);
+  for (const o of list) if (o.kind !== undefined) drawTree(o); else drawUnit(o);
   drawArrows(); drawBanners(); drawTexts(); drawLine(); drawBox();
 }
 
