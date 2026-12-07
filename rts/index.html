@@ -86,6 +86,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <script src="sprites/px_full.js"></script>
 <script src="sprites/fx_full.js"></script>
 <script src="sprites/sgq_full.js"></script>
+<script src="sprites/trees/meta.js"></script>
 <script>
 'use strict';
 // ===== 基础 =====
@@ -110,7 +111,7 @@ function Hgt(x, y) {   // 地面高度（像素），山顶最高
 }
 function slopeF(x, y, dx, dy) { const L = Math.hypot(dx, dy) || 1, s = (Hgt(x + dx / L * 10, y + dy / L * 10) - Hgt(x, y)) / 10; return clamp(1 - s * 2.5, 0.65, 1.3); }   // 上坡慢、下坡快
 function hiMul(a, b) { const d = Hgt(a.x, a.y) - Hgt(b.x, b.y); return d > 10 ? 1.25 : d < -10 ? 0.85 : 1; }   // 居高临下
-let TREES = [], TGRID = new Map(); const TC = 80;
+let TREES = [], PROPS = [], TGRID = new Map(); const TC = 80;
 function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 function makeTrees() {
   const r = rng(7); TREES = []; TGRID = new Map();
@@ -121,6 +122,7 @@ function makeTrees() {
     if (bad(x, y) || TREES.some(t => Math.hypot(t.x - x, t.y - y) < 26)) continue;
     TREES.push({ x, y, g: cx, kind: (r() * 4) | 0, hp: 90, max: 90, st: 'ok', t: 0, shake: 0, fl: r() < 0.5 ? 1 : -1 });
   }
+  PROPS = []; for (let i = 0; i < 90; i++) { const x = r() * FIELD.w, y = r() * FIELD.h; if (bad(x, y)) continue; PROPS.push({ x, y, prop: ['bush0', 'bush1', 'rock0', 'rock1'][(r() * 4) | 0], fl: r() < 0.5 ? 1 : -1 }); }
   for (const t of TREES) { const k = ((t.x / TC) | 0) + ',' + ((t.y / TC) | 0); let a = TGRID.get(k); if (!a) TGRID.set(k, a = []); a.push(t); }
 }
 function treesNear(x, y, r, fn) { const x0 = Math.floor((x - r) / TC), x1 = Math.floor((x + r) / TC), y0 = Math.floor((y - r) / TC), y1 = Math.floor((y + r) / TC); for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const a = TGRID.get(i + ',' + j); if (a) for (const t of a) if (t.st === 'ok' && Math.hypot(t.x - x, t.y - y) < r) fn(t); } }
@@ -638,6 +640,11 @@ function drawHills() {   // 山坡：一层层台地，越高越亮，台阶边�
 }
 const TREEIMG = {};   // AI 出图到了以后放 sprites/trees/{种类}_{状态}.png，这里自动换上
 for (let k = 0; k < 4; k++) for (const st of ['ok', 'hurt', 'log', 'stump']) { const im = new Image(); im.src = `sprites/trees/${k}_${st}.png`; TREEIMG[k + st] = im; }
+for (const nm of ['bush0', 'bush1', 'rock0', 'rock1']) { const im = new Image(); im.src = `sprites/trees/${nm}.png`; TREEIMG[nm] = im; }
+function drawProp(o) {   // 灌木、石头：只是装饰
+  const z = cam.z, p = toScr(o.x, o.y, Hgt(o.x, o.y)), im = TREEIMG[o.prop], M = window.TREEMETA && TREEMETA[o.prop]; if (!ready(im) || !M || p[0] < -60 || p[0] > W + 60 || p[1] < -60 || p[1] > H + 40) return;
+  const w = M[0] * z, h = M[1] * z; ctx.save(); ctx.translate(p[0], p[1]); if (o.fl < 0) ctx.scale(-1, 1); ctx.drawImage(im, -w / 2, -h + 2 * z, w, h); ctx.restore();
+}
 const TREECOL = [['#2f6b3a', '#3f8a48'], ['#3c9a3c', '#58b84c'], ['#245a2c', '#33753a'], ['#8a9a30', '#c0b040']];
 function drawTree(t) {
   const z = cam.z, p = toScr(t.x, t.y, Hgt(t.x, t.y)); if (p[0] < -80 || p[0] > W + 80 || p[1] < -140 || p[1] > H + 40) return;
@@ -645,7 +652,8 @@ function drawTree(t) {
   const im = TREEIMG[t.kind + st], sh = t.shake > 0 ? Math.sin(t.shake * 60) * 2 * z : 0;
   ctx.save(); ctx.translate(p[0] + sh, p[1]); if (t.fl < 0) ctx.scale(-1, 1);
   if (t.st === 'fall') ctx.rotate(Math.min(1, t.t / 0.7) ** 2 * Math.PI / 2 * 0.95);
-  if (ready(im)) { const h = (st === 'log' || st === 'stump' ? 30 : 70) * z, w = im.width / im.height * h; ctx.drawImage(im, -w / 2, -h + 4 * z, w, h); ctx.restore(); return; }
+  const M = window.TREEMETA && TREEMETA[t.kind + st];
+  if (ready(im) && M) { const w = M[0] * z, h = M[1] * z; ctx.drawImage(im, -w / 2, -h + 3 * z, w, h); ctx.restore(); return; }
   // 临时画法（等 AI 树图）
   const [c1, c2] = TREECOL[t.kind], o = '#15200f';
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(0, 0, 14 * z, 6 * z, 0, 0, TAU); ctx.fill();
@@ -774,8 +782,8 @@ function render() {
   drawGround();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   drawHills();
-  const list = S.units.filter(u => !u.dead || u.fly > 0).concat(TREES).sort((a, b) => a.y - b.y);
-  for (const o of list) if (o.kind !== undefined) drawTree(o); else drawUnit(o);
+  const list = S.units.filter(u => !u.dead || u.fly > 0).concat(TREES, PROPS).sort((a, b) => a.y - b.y);
+  for (const o of list) if (o.prop) drawProp(o); else if (o.kind !== undefined) drawTree(o); else drawUnit(o);
   drawArrows(); drawBanners(); drawTexts(); drawLine(); drawBox();
 }
 
