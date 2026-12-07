@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>荆州 · 大地图沙盒 Demo</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#f3efe2;touch-action:none;user-select:none;-webkit-user-select:none}
+#c{position:fixed;inset:0;display:block}
+.wood{background:linear-gradient(#5a3820,#462a17);border:2px solid #2a170b;box-shadow:inset 0 0 0 2px #7a5634,0 3px 0 #0007}
+.btn{cursor:pointer;font:600 15px inherit;color:#f6e6c4;padding:8px 14px;border-radius:4px;display:inline-block}
+.btn:hover{filter:brightness(1.15)}.btn.on{outline:2px solid #ffd860;outline-offset:-2px;color:#ffe9a8}
+.btn.dis{opacity:.4;pointer-events:none}
+#top{position:fixed;left:0;right:0;top:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 10px;font-size:15px;border-radius:0}
+#top b{color:#ffd860}
+#top .sp{flex:1}
+#top .btn{padding:4px 10px;font-size:14px}
+#party{position:fixed;left:8px;bottom:8px;padding:8px 12px;font-size:13px;line-height:1.6;max-width:46vw}
+#log{position:fixed;right:8px;bottom:8px;width:min(300px,46vw);max-height:30vh;overflow:hidden;font-size:12px;line-height:1.5;padding:6px 10px;pointer-events:none;display:flex;flex-direction:column;justify-content:flex-end}
+#log div{opacity:.9}
+#modal{position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center}
+#modal[hidden]{display:none}
+#box{width:min(460px,94vw);max-height:88vh;overflow:auto;padding:14px 16px}
+#box h2{margin:0 0 4px;font-size:20px;color:#ffe9a8}
+#box .sub{font-size:13px;color:#d8c8a8;margin-bottom:8px;line-height:1.5}
+#box .row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px}
+#box .row .t{flex:1}
+#box .row .t small{display:block;font-size:12px;color:#d8c8a8}
+#box .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#box hr{border:0;border-top:1px solid #7a563455;margin:8px 0}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top" class="wood">
+  <span id="date"></span><span>银 <b id="ag"></b></span><span>粮 <b id="fd"></b></span><span>兵 <b id="tp"></b></span>
+  <span class="sp"></span>
+  <span class="btn wood" id="b0">暂停</span><span class="btn wood" id="b1">×1</span><span class="btn wood" id="b2">×2</span><span class="btn wood" id="b3">×4</span>
+  <span class="btn wood" id="home">回队伍</span><span class="btn wood" id="reset">新游戏</span>
+</div>
+<div id="party" class="wood"></div>
+<div id="log"></div>
+<div id="modal" hidden><div id="box" class="wood"></div></div>
+
+<script>
+// ===================================================================
+//  荆州 · 大地图沙盒 Demo   走地图 → 遇敌 → 战斗(index.html?sb) → 结算 → 招兵补给
+// ===================================================================
+const W = 2000, H = 1400, CS = 20, GW = W / CS, GH = H / CS;
+const DEBUG = new URLSearchParams(location.search).has('debug');
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+let VW, VH, DPR = 1;
+function resize() { DPR = Math.min(2, devicePixelRatio || 1); VW = innerWidth; VH = innerHeight; cv.width = VW * DPR; cv.height = VH * DPR; cv.style.width = VW + 'px'; cv.style.height = VH + 'px'; }
+addEventListener('resize', resize); resize();
+
+// ---------- 随机数 ----------
+function rng(s) { return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
+const R = rng(20241208);
+const rnd = (a, b) => a + Math.random() * (b - a), ri = (a, b) => Math.floor(rnd(a, b + 1));
+
+// ---------- 地形数据 ----------
+const RIVERS = [   // 汉水、长江
+  { nm: '汉水', w: 22, pts: [[0, 420], [500, 470], [900, 380], [1300, 500], [1700, 430], [2000, 520]] },
+  { nm: '长江', w: 30, pts: [[0, 1330], [600, 1300], [1100, 1370], [1600, 1310], [2000, 1340]] },
+];
+const FORDS = [{ x: 640, y: 440, nm: '石桥' }, { x: 1500, y: 470, nm: '渡口' }, { x: 1200, y: 1340, nm: '长江渡' }];
+const FORESTS = [[950, 640, 150, 90], [1400, 300, 130, 80], [650, 1130, 150, 90], [1000, 1020, 110, 70], [260, 880, 110, 140], [1780, 620, 100, 110], [250, 250, 140, 80]];
+const HILLS = [[210, 620, 120], [1880, 960, 130], [1330, 1030, 90], [820, 220, 80], [1640, 160, 100], [560, 760, 70]];
+// 据点：city 城 / village 村 / camp 山寨
+const SITES0 = [
+  { id: 'jl', nm: '江陵', t: 'city', own: 'shu', x: 800, y: 900, rec: { inf: 20, arc: 10, cav: 4 }, gen: ['关羽'] },
+  { id: 'cs', nm: '长沙', t: 'city', own: 'shu', x: 1200, y: 1190, rec: { inf: 18, arc: 8, cav: 3 }, gen: ['黄忠', '魏延'] },
+  { id: 'xy', nm: '襄阳', t: 'city', own: 'wei', x: 1100, y: 250, g: { inf: 30, arc: 14, cav: 6 }, ge: ['夏侯惇'], gen: ['赵云'] },
+  { id: 'jx', nm: '江夏', t: 'city', own: 'wei', x: 1650, y: 830, g: { inf: 24, arc: 10, cav: 4 }, ge: ['许褚'], gen: ['马超'] },
+  { id: 'dy', nm: '当阳', t: 'village', own: 'neu', x: 1100, y: 720, rec: { inf: 10 }, gen: [] },
+  { id: 'ga', nm: '公安', t: 'village', own: 'shu', x: 500, y: 1020, rec: { inf: 10 }, gen: ['张飞'] },
+  { id: 'xn', nm: '新野', t: 'village', own: 'neu', x: 480, y: 220, rec: { inf: 10 }, gen: [] },
+  { id: 'yc', nm: '宜城', t: 'village', own: 'neu', x: 1520, y: 230, rec: { inf: 10 }, gen: ['严颜'] },
+  { id: 'ls', nm: '零陵', t: 'village', own: 'shu', x: 1700, y: 1160, rec: { inf: 10 }, gen: [] },
+  { id: 'c1', nm: '黑风寨', t: 'camp', own: 'bandit', x: 330, y: 560, g: { inf: 12, arc: 4 }, loot: 160 },
+  { id: 'c2', nm: '黄巾残垒', t: 'camp', own: 'yellow', x: 1830, y: 780, g: { inf: 18, arc: 6 }, loot: 260 },
+  { id: 'c3', nm: '曹军哨垒', t: 'camp', own: 'wei', x: 1760, y: 250, g: { inf: 18, arc: 8, cav: 2 }, ge: ['于禁'], loot: 380 },
+];
+const OWN = { shu: '蜀', wei: '魏', neu: '中立', bandit: '山贼', yellow: '黄巾' };
+const GENCOST = { 关羽: 500, 张飞: 450, 赵云: 480, 黄忠: 380, 魏延: 300, 马超: 480, 严颜: 260 };
+const GENTYPE = { 关羽: 'inf', 张飞: 'inf', 魏延: 'inf', 黄忠: 'arc', 严颜: 'arc', 赵云: 'cav', 马超: 'cav' };
+const UNIT = { inf: { nm: '长矛兵', c: 30 }, arc: { nm: '弓手', c: 45 }, cav: { nm: '骑兵', c: 120 } };
+const KIND = {
+  bandit: { nm: '山贼', col: '#6b5a3a', spd: 95 }, yellow: { nm: '黄巾军', col: '#e0b020', spd: 90 }, wei: { nm: '曹军巡逻队', col: '#a02020', spd: 105 },
+};
+
+// ---------- 地形栅格 ----------
+const MASK = new Uint8Array(GW * GH);   // 0 平原 1 森林 2 山 3 水 4 桥
+const segD = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
+for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+  const x = i * CS + CS / 2, y = j * CS + CS / 2; let m = 0;
+  for (const f of FORESTS) if (((x - f[0]) / f[2]) ** 2 + ((y - f[1]) / f[3]) ** 2 < 1) m = 1;
+  for (const h of HILLS) if (Math.hypot(x - h[0], y - h[1]) < h[2]) m = 2;
+  for (const r of RIVERS) for (let k = 0; k < r.pts.length - 1; k++) { const a = r.pts[k], b = r.pts[k + 1]; if (segD(x, y, a[0], a[1], b[0], b[1]) < r.w / 2 + 6) m = 3; }
+  for (const f of FORDS) if (Math.hypot(x - f.x, y - f.y) < 40) m = 4;
+  MASK[j * GW + i] = m;
+}
+const cellAt = (x, y) => MASK[Math.max(0, Math.min(GH - 1, y / CS | 0)) * GW + Math.max(0, Math.min(GW - 1, x / CS | 0))];
+const TMUL = [1, 0.6, 0.5, 0, 1];
+const terrainName = (x, y) => { const m = cellAt(x, y); return m === 1 ? 'forest' : m === 2 ? 'hill' : 'plain'; };
+
+// ---------- 画底图（离屏） ----------
+const BG = document.createElement('canvas'); BG.width = W; BG.height = H;
+function paintBG() {
+  const g = BG.getContext('2d'), r = rng(77);
+  const img = new Image(); img.src = 'sprites/grass_green.jpg';
+  const draw = () => {
+    g.fillStyle = '#5b8a38'; g.fillRect(0, 0, W, H);
+    if (img.complete && img.naturalWidth) { const p = g.createPattern(img, 'repeat'); g.globalAlpha = .55; g.fillStyle = p; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+    // 草地色块
+    for (let i = 0; i < 160; i++) { g.fillStyle = r() < .5 ? '#6e9a42' : '#4d7a30'; g.globalAlpha = .18; g.beginPath(); g.ellipse(r() * W, r() * H, 40 + r() * 120, 20 + r() * 60, 0, 0, 7); g.fill(); }
+    g.globalAlpha = 1;
+    // 河
+    for (const rv of RIVERS) {
+      for (const [w, c] of [[rv.w + 12, '#9c8a5a'], [rv.w + 4, '#4b7fae'], [rv.w - 8, '#6ba0cc']]) {
+        g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath();
+        const p = rv.pts; g.moveTo(p[0][0], p[0][1]); for (let k = 1; k < p.length - 1; k++) g.quadraticCurveTo(p[k][0], p[k][1], (p[k][0] + p[k + 1][0]) / 2, (p[k][1] + p[k + 1][1]) / 2); g.lineTo(p[p.length - 1][0], p[p.length - 1][1]); g.stroke();
+      }
+    }
+    // 道路（据点之间）
+    g.strokeStyle = '#b79a62'; g.lineWidth = 5; g.globalAlpha = .7; g.setLineDash([10, 6]);
+    const link = [['jl', 'cs'], ['jl', 'ga'], ['jl', 'dy'], ['dy', 'jx'], ['xy', 'xn'], ['xy', 'yc'], ['cs', 'ls']];
+    for (const [a, b] of link) { const A = SITES0.find(s => s.id === a), B = SITES0.find(s => s.id === b); g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke(); }
+    g.beginPath(); g.moveTo(800, 900); g.lineTo(640, 600); g.lineTo(640, 440); g.lineTo(900, 300); g.lineTo(1100, 250); g.stroke();
+    g.beginPath(); g.moveTo(1650, 830); g.lineTo(1500, 520); g.lineTo(1500, 470); g.lineTo(1520, 230); g.stroke();
+    g.setLineDash([]); g.globalAlpha = 1;
+    // 桥/渡口
+    for (const f of FORDS) { g.fillStyle = '#7a5634'; g.fillRect(f.x - 30, f.y - 14, 60, 28); g.strokeStyle = '#3a2410'; g.lineWidth = 2; g.strokeRect(f.x - 30, f.y - 14, 60, 28); for (let k = -24; k < 30; k += 8) { g.beginPath(); g.moveTo(f.x + k, f.y - 14); g.lineTo(f.x + k, f.y + 14); g.stroke(); } }
+    // 山
+    for (const h of HILLS) for (let k = 0; k < h[2] / 6; k++) {
+      const a = r() * 7, d = Math.sqrt(r()) * h[2] * .85, x = h[0] + Math.cos(a) * d, y = h[1] + Math.sin(a) * d * .8, s = 18 + r() * 18;
+      g.fillStyle = '#8b7d62'; g.beginPath(); g.moveTo(x - s, y + s * .5); g.lineTo(x, y - s); g.lineTo(x + s, y + s * .5); g.fill();
+      g.fillStyle = '#b8aa8c'; g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y + s * .5); g.lineTo(x + s * .25, y + s * .5); g.fill();
+    }
+    // 森林
+    for (const f of FORESTS) for (let k = 0; k < f[2] * f[3] / 90; k++) {
+      const a = r() * 7, d = Math.sqrt(r()), x = f[0] + Math.cos(a) * d * f[2], y = f[1] + Math.sin(a) * d * f[3], s = 10 + r() * 8;
+      g.fillStyle = '#0003'; g.beginPath(); g.ellipse(x, y + s * .6, s * .8, s * .3, 0, 0, 7); g.fill();
+      g.fillStyle = r() < .5 ? '#2f6a2a' : '#3b7a30'; g.beginPath(); g.moveTo(x - s * .8, y + s * .5); g.lineTo(x, y - s * 1.2); g.lineTo(x + s * .8, y + s * .5); g.fill();
+    }
+  };
+  draw(); img.onload = () => { draw(); dirty = true; };
+}
+let dirty = true; paintBG();
+
+// ---------- 图标（AI 出图，抠图后放 sprites/map/） ----------
+const IC = {}; for (const n of ['city','town','village','camp','shu','bandit','yellow','wei','bridge','ferry','hill','mount','farm_gold','farm_green','tea','wreck']) { const i = new Image(); i.onload = () => { dirty = true; }; i.src = 'sprites/map/' + n + '.png'; IC[n] = i; }
+const icOk = n => IC[n] && IC[n].complete && IC[n].naturalWidth;
+function icon(n, x, y, w) { const i = IC[n], h = w * i.naturalHeight / i.naturalWidth; ctx.drawImage(i, x - w / 2, y - h, w, h); return h; }
+// 装饰：村边农田、茶棚、战场残骸
+const DECOR = [['farm_gold', 430, 250, 60], ['farm_green', 540, 190, 60], ['farm_gold', 1470, 200, 58], ['farm_green', 1050, 760, 58], ['farm_gold', 560, 1060, 60], ['farm_green', 1740, 1190, 58], ['tea', 960, 560, 66], ['tea', 1380, 700, 64], ['wreck', 1300, 380, 64], ['wreck', 700, 700, 60], ['hill', 380, 950, 90], ['mount', 1900, 400, 110]];
+const ICSITE = { city: ['city', 130], village: ['village', 100], camp: ['camp', 100] };
+
+// ---------- 游戏状态 ----------
+const SAVE = 'sbMap_v1';
+let G;
+function newState() {
+  return {
+    day: 1, ag: 900, fd: 260, army: { inf: 24, arc: 10, cav: 0 }, gens: ['魏延'], hurt: {},
+    px: 800, py: 965, path: [], sites: JSON.parse(JSON.stringify(SITES0)).map(s => (s.pool = Object.assign({}, s.rec || {}), s.cd = 0, s)),
+    parties: [], eid: 1, immune: 0, pending: null, lastTax: 1, lastWage: 1, spawnT: 0, log: [],
+  };
+}
+function load() { try { const s = localStorage.getItem(SAVE); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+function save() { try { localStorage.setItem(SAVE, JSON.stringify(G)); } catch (e) { } }
+const troops = () => G.army.inf + G.army.arc + G.army.cav;
+const strength = c => (c.inf || 0) + (c.arc || 0) * 1.2 + (c.cav || 0) * 3;
+const season = d => ['春', '夏', '秋', '冬'][((d - 1) / 30 | 0) % 4];
+function logm(t) { G.log.push(t); if (G.log.length > 40) G.log.shift(); const l = $('log'); l.innerHTML = G.log.slice(-6).map(x => `<div>${x}</div>`).join(''); }
+
+// ---------- 刷怪 ----------
+function spawnParty() {
+  if (G.parties.length >= 6) return;
+  const k = ['bandit', 'bandit', 'yellow', 'wei'][ri(0, 3)];
+  const base = { bandit: [[6, 14], [0, 5], [0, 0]], yellow: [[12, 22], [2, 8], [0, 0]], wei: [[14, 22], [6, 10], [3, 8]] }[k];
+  let x, y, n = 0; do { x = rnd(80, W - 80); y = rnd(80, H - 120); n++; } while ((cellAt(x, y) >= 3 || Math.hypot(x - G.px, y - G.py) < 500) && n < 60);
+  const c = { inf: ri(...base[0]), arc: ri(...base[1]), cav: ri(...base[2]) };
+  G.parties.push({ id: G.eid++, k, x, y, c, tx: x, ty: y, wait: 0, g: k === 'wei' && Math.random() < .35 ? [['夏侯渊', '张辽', '于禁', '许褚'][ri(0, 3)]] : [] });
+}
+
+// ---------- A* ----------
+function astar(sx, sy, tx, ty) {
+  const si = (sy / CS | 0) * GW + (sx / CS | 0); let ti = (ty / CS | 0) * GW + (tx / CS | 0);
+  if (MASK[ti] === 3) return null;
+  const cost = i => [1, 1.8, 2.4, 1e9, 1][MASK[i]];
+  const gs = new Float32Array(GW * GH).fill(1e9), from = new Int32Array(GW * GH).fill(-1), done = new Uint8Array(GW * GH);
+  const h = [], push = (f, i) => { h.push([f, i]); let k = h.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (h[p][0] <= h[k][0]) break;[h[p], h[k]] = [h[k], h[p]]; k = p; } };
+  const pop = () => { const t = h[0], l = h.pop(); if (h.length) { h[0] = l; let k = 0; for (; ;) { let a = 2 * k + 1, b = a + 1, m = k; if (a < h.length && h[a][0] < h[m][0]) m = a; if (b < h.length && h[b][0] < h[m][0]) m = b; if (m === k) break;[h[m], h[k]] = [h[k], h[m]]; k = m; } } return t; };
+  const hf = i => Math.hypot((i % GW) - (ti % GW), (i / GW | 0) - (ti / GW | 0));
+  gs[si] = 0; push(hf(si), si);
+  while (h.length) {
+    const [, i] = pop(); if (done[i]) continue; done[i] = 1; if (i === ti) break;
+    const cx = i % GW, cy = i / GW | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue; const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+      const ni = ny * GW + nx, c = cost(ni); if (c > 1e8) continue; if (dx && dy && (cost(cy * GW + nx) > 1e8 || cost(ny * GW + cx) > 1e8)) continue;
+      const ng = gs[i] + c * (dx && dy ? 1.414 : 1); if (ng < gs[ni]) { gs[ni] = ng; from[ni] = i; push(ng + hf(ni), ni); }
+    }
+  }
+  if (from[ti] < 0 && ti !== si) return null;
+  const out = []; for (let i = ti; i !== si && i >= 0; i = from[i]) out.push([(i % GW) * CS + CS / 2, (i / GW | 0) * CS + CS / 2]);
+  out.reverse(); out.push([tx, ty]); return out;
+}
+
+// ---------- 主循环 ----------
+let spd = 1, last = performance.now(), hold = false;
+const siteAt = (x, y, r = 34) => G.sites.find(s => Math.hypot(s.x - x, s.y - y) < r);
+function tick(dt) {
+  if (!hold && !$('modal').hidden) return;
+  const dd = dt * spd / 2.5;   // 天
+  if (spd > 0 && $('modal').hidden) {
+    G.immune = Math.max(0, G.immune - dd);
+    // 玩家移动
+    let mv = 130 * dd;
+    while (mv > 0 && G.path.length) {
+      const [tx, ty] = G.path[0], d = Math.hypot(tx - G.px, ty - G.py), m = TMUL[cellAt(G.px, G.py)] || 1, step = Math.min(d, mv * m);
+      if (d < 1) { G.path.shift(); continue; }
+      G.px += (tx - G.px) / d * step; G.py += (ty - G.py) / d * step; mv -= step / m;
+      if (step >= d - .01) G.path.shift();
+    }
+    if (!G.path.length && G.arrive) { const s = G.sites.find(x => x.id === G.arrive); G.arrive = null; if (s) openSite(s); }
+    // 敌方队伍
+    for (const p of G.parties) {
+      const kd = KIND[p.k], d = Math.hypot(p.x - G.px, p.y - G.py), me = strength(G.army), he = strength(p.c);
+      let ax = p.tx, ay = p.ty, sp = kd.spd * .7;
+      if (d < 240 && G.immune <= 0) { if (me > he * 1.6 && p.k !== 'wei') { ax = p.x + (p.x - G.px); ay = p.y + (p.y - G.py); sp = kd.spd; } else { ax = G.px; ay = G.py; sp = kd.spd * .92; } }
+      else { p.wait -= dd; if (p.wait <= 0 || Math.hypot(p.tx - p.x, p.ty - p.y) < 8) { p.wait = rnd(.5, 3); const a = rnd(0, 7), r = rnd(60, 220); p.tx = Math.max(40, Math.min(W - 40, p.x + Math.cos(a) * r)); p.ty = Math.max(40, Math.min(H - 40, p.y + Math.sin(a) * r)); } }
+      const dx = ax - p.x, dy = ay - p.y, dl = Math.hypot(dx, dy);
+      if (dl > 1) { const st = sp * dd * (TMUL[cellAt(p.x, p.y)] || 1), nx = p.x + dx / dl * Math.min(dl, st), ny = p.y + dy / dl * Math.min(dl, st); if (cellAt(nx, ny) !== 3) { p.x = nx; p.y = ny; } else { p.tx = p.x; p.ty = p.y; } }
+      if (d < 26 && G.immune <= 0) { encounter(p); return; }
+    }
+    // 天数
+    const od = G.day; G.day += dd; if (Math.floor(G.day) !== Math.floor(od)) newDay();
+    G.spawnT += dd; if (G.spawnT > 5) { G.spawnT = 0; spawnParty(); }
+  }
+}
+function newDay() {
+  const d = Math.floor(G.day), t = troops();
+  G.fd -= Math.ceil(t / 10);
+  if (G.fd < 0) { G.fd = 0; const run = Math.ceil(t * .08); for (let i = 0; i < run; i++) { const k = ['inf', 'arc', 'cav'].filter(k => G.army[k] > 0); if (k.length) G.army[k[ri(0, k.length - 1)]]--; } logm('<span style="color:#f88">断粮！逃兵 ' + run + ' 人</span>'); }
+  if (d - G.lastWage >= 7) { G.lastWage = d; const w = Math.round(t * 1.5); if (G.ag >= w) { G.ag -= w; logm(`发军饷 ${w} 银`); } else { const run = Math.ceil(t * .1); G.ag = 0; for (let i = 0; i < run; i++) { const k = ['inf', 'arc', 'cav'].filter(k => G.army[k] > 0); if (k.length) G.army[k[ri(0, k.length - 1)]]--; } logm(`<span style="color:#f88">发不出军饷，逃兵 ${run} 人</span>`); } }
+  if (d - G.lastTax >= 7) { G.lastTax = d; let a = 0, f = 0; for (const s of G.sites) if (s.own === 'shu') { a += s.t === 'city' ? 110 : 35; f += s.t === 'city' ? 60 : 40; } G.ag += a; G.fd += f; logm(`收税：银 +${a}，粮 +${f}`); for (const s of G.sites) if (s.rec) for (const k in s.rec) s.pool[k] = Math.min(s.rec[k], (s.pool[k] || 0) + Math.ceil(s.rec[k] * .5)); }
+  for (const s of G.sites) if (s.cd && d >= s.cd) { s.cd = 0; if (s.t === 'camp') logm(s.nm + ' 又聚起了一伙人'); }
+  for (const n in G.hurt) if (d >= G.hurt[n]) { delete G.hurt[n]; logm(n + ' 伤愈归队'); }
+  if (d % 10 === 0) save();
+  hud();
+}
+
+// ---------- 战斗接口 ----------
+function startBattle(kind, ref, enemy, extraG) {
+  const pg = G.gens.filter(n => !G.hurt[n]);
+  const terr = kind === 'party' ? terrainName(G.px, G.py) : kind === 'camp' ? 'hill' : 'plain';
+  const id = Date.now() + '' + ri(0, 999);
+  G.pending = { id, kind, ref, e: enemy, tr: terr };
+  save();
+  localStorage.setItem('sbBattle', JSON.stringify({ id, p: Object.assign({}, G.army), e: enemy, pg, eg: extraG || [], terrain: terr, seed: ri(1, 99999) }));
+  localStorage.removeItem('sbResult');
+  location.href = 'index.html?sb' + (DEBUG ? '&debug' : '');
+}
+function applyResult() {
+  let r = null; try { r = JSON.parse(localStorage.getItem('sbResult') || 'null'); } catch (e) { }
+  const p = G.pending; if (!p) return;
+  G.pending = null;
+  if (!r || r.id !== p.id) { logm('撤出了战场'); G.immune = 1.5; return; }
+  localStorage.removeItem('sbResult');
+  const before = troops(); G.army = { inf: r.left.inf || 0, arc: r.left.arc || 0, cav: r.left.cav || 0 };
+  const lost = before - troops();
+  for (const n of r.hurt || []) G.hurt[n] = Math.floor(G.day) + 8;
+  if (r.hurt && r.hurt.length) logm('负伤：' + r.hurt.join('、') + '（8 天后归队）');
+  G.immune = 2;
+  if (r.win) {
+    let ag = r.kills * 4, fd = r.kills * 2, msg = '';
+    if (p.kind === 'party') { const i = G.parties.findIndex(x => x.id === p.ref); if (i >= 0) G.parties.splice(i, 1); }
+    else if (p.kind === 'camp') { const s = G.sites.find(x => x.id === p.ref); ag += s.loot; s.cd = Math.floor(G.day) + 30; msg = `，攻克 ${s.nm}`; }
+    else if (p.kind === 'city') { const s = G.sites.find(x => x.id === p.ref); s.own = 'shu'; ag += 300; fd += 120; msg = `，夺下 ${s.nm}！`; }
+    G.ag += ag; G.fd += fd; logm(`<span style="color:#9f9">胜！折兵 ${lost}，缴获银 ${ag} 粮 ${fd}${msg}</span>`);
+  } else {
+    logm(`<span style="color:#f88">败退，折兵 ${lost}</span>`);
+    if (troops() < 4) { G.army = { inf: 8, arc: 0, cav: 0 }; const h = G.sites.find(s => s.id === 'jl'); G.px = h.x; G.py = h.y + 40; G.ag = Math.floor(G.ag / 2); logm('残部退回江陵重新集结'); }
+    else { const dx = G.px - (p.kind === 'party' ? (G.parties.find(x => x.id === p.ref) || { x: G.px }).x : G.px); G.px += Math.sign(dx || 1) * 60; if (cellAt(G.px, G.py) === 3) G.px -= Math.sign(dx || 1) * 120; }
+  }
+  G.path = []; save();
+}
+
+// ---------- 弹窗 ----------
+function modal(html) { $('box').innerHTML = html; $('modal').hidden = false; }
+function closeModal() { $('modal').hidden = true; hud(); }
+const btn = (id, label, cls = '') => `<span class="btn wood ${cls}" data-a="${id}">${label}</span>`;
+function bindActs(map) { $('box').querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const f = map[b.dataset.a]; if (f) f(); }); }
+
+function encounter(p) {
+  G.path = []; G.arrive = null;
+  const kd = KIND[p.k], me = strength(G.army), he = strength(p.c);
+  const hint = he > me * 1.3 ? '<span style="color:#f88">对方明显更强</span>' : he < me * .7 ? '<span style="color:#9f9">对方较弱</span>' : '势均力敌';
+  modal(`<h2>遭遇 ${kd.nm}</h2><div class="sub">步兵 ${p.c.inf}　弓手 ${p.c.arc}　骑兵 ${p.c.cav}${p.g.length ? '　将：' + p.g.join('、') : ''}<br>${hint}　地形：${{ plain: '平原', forest: '森林', hill: '山地' }[terrainName(G.px, G.py)]}</div>
+  <div class="acts">${btn('fight', '迎战')}${btn('flee', '撤退')}</div>`);
+  bindActs({
+    fight() { closeModal(); startBattle('party', p.id, p.c, p.g); },
+    flee() {
+      const ok = Math.random() < (p.k === 'wei' && p.c.cav ? .35 : .65);
+      if (ok) { G.immune = 2; logm('甩开了追兵'); closeModal(); }
+      else { logm('没跑掉，被追上了！'); closeModal(); startBattle('party', p.id, p.c, p.g); }
+    }
+  });
+}
+
+function openSite(s) {
+  const city = s.t !== 'camp', mine = s.own === 'shu' || s.own === 'neu';
+  const head = `<h2>${s.nm}</h2><div class="sub">${OWN[s.own]}　${{ city: '城', village: '村', camp: '山寨' }[s.t]}</div>`;
+  if (s.t === 'camp') {
+    if (s.cd) return modal(head + `<div class="sub">这里已被扫平，过些日子又会有人聚起来。</div><div class="acts">${btn('x', '离开')}</div>`), bindActs({ x: closeModal });
+    modal(head + `<div class="sub">守军：步兵 ${s.g.inf || 0}　弓手 ${s.g.arc || 0}　骑兵 ${s.g.cav || 0}<br>据说寨里藏着约 ${s.loot} 银</div><div class="acts">${btn('go', '攻打')}${btn('x', '离开')}</div>`);
+    return bindActs({ go() { closeModal(); startBattle('camp', s.id, s.g, s.ge || []); }, x: closeModal });
+  }
+  if (s.own === 'wei') {
+    modal(head + `<div class="sub">守军：步兵 ${s.g.inf}　弓手 ${s.g.arc}　骑兵 ${s.g.cav}${s.ge ? '　将：' + s.ge.join('、') : ''}</div><div class="acts">${btn('go', '攻城')}${btn('x', '离开')}</div>`);
+    return bindActs({ go() { closeModal(); startBattle('city', s.id, s.g, s.ge || []); }, x: closeModal });
+  }
+  const render = () => {
+    let h = head + `<div class="sub">银 ${G.ag}　粮 ${G.fd}　兵 ${troops()}（矛${G.army.inf} 弓${G.army.arc} 骑${G.army.cav}）</div><hr>`;
+    for (const k in (s.rec || {})) h += `<div class="row"><div class="t">${UNIT[k].nm}<small>${UNIT[k].c} 银 / 人　可招 ${s.pool[k]}</small></div>${btn('r1_' + k, '+1', s.pool[k] > 0 && G.ag >= UNIT[k].c && troops() < 72 ? '' : 'dis')}${btn('r5_' + k, '+5', s.pool[k] >= 5 && G.ag >= UNIT[k].c * 5 && troops() <= 67 ? '' : 'dis')}</div>`;
+    h += `<div class="row"><div class="t">买粮<small>60 银 → 100 粮</small></div>${btn('food', '购买', G.ag >= 60 ? '' : 'dis')}</div>`;
+    h += `<div class="row"><div class="t">休整一天<small>伤员恢复更快（-3 天）</small></div>${btn('rest', '休整')}</div>`;
+    const gl = (s.gen || []).filter(n => !G.gens.includes(n));
+    if (gl.length) { h += '<hr>'; for (const n of gl) h += `<div class="row"><div class="t">${n}<small>${{ inf: '步兵', arc: '弓手', cav: '骑兵' }[GENTYPE[n]]}将　${GENCOST[n]} 银</small></div>${btn('g_' + n, '招揽', G.ag >= GENCOST[n] ? '' : 'dis')}</div>`; }
+    if (G.gens.length) h += `<div class="sub" style="margin-top:6px">麾下：${G.gens.map(n => n + (G.hurt[n] ? '(伤)' : '')).join('、')}</div>`;
+    h += `<div class="acts">${btn('x', '离开')}</div>`;
+    modal(h);
+    const m = { x: closeModal, food() { G.ag -= 60; G.fd += 100; render(); }, rest() { G.day += 1; newDay(); for (const n in G.hurt) G.hurt[n] -= 3; render(); } };
+    for (const k in (s.rec || {})) { m['r1_' + k] = () => rec(k, 1); m['r5_' + k] = () => rec(k, 5); }
+    for (const n of gl) m['g_' + n] = () => { G.ag -= GENCOST[n]; G.gens.push(n); logm('招揽了 ' + n); render(); };
+    bindActs(m);
+  };
+  const rec = (k, n) => { G.ag -= UNIT[k].c * n; s.pool[k] -= n; G.army[k] += n; save(); $('box').querySelectorAll; openSite(s); };
+  render();
+}
+
+// ---------- 输入 ----------
+let cam = { x: 800, y: 900, free: false }, SC = 1;
+let drag = null;
+const toWorld = (sx, sy) => [(sx - VW / 2) / SC + cam.x, (sy - VH / 2) / SC + cam.y];
+cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(dx, dy) > 8) { drag.moved = true; cam.free = true; cam.x = drag.cx - dx / SC; cam.y = drag.cy - dy / SC; dirty = true; } });
+cv.addEventListener('pointerup', e => {
+  const d = drag; drag = null; if (!d || d.moved || !$('modal').hidden) return;
+  const [wx, wy] = toWorld(e.clientX, e.clientY);
+  const s = siteAt(wx, wy, 40);
+  const tx = s ? s.x : wx, ty = s ? s.y + (s.t === 'camp' ? 0 : 0) : wy;
+  const p = astar(G.px, G.py, tx, ty);
+  if (!p) { logm('过不去（河水挡着，走桥或渡口）'); return; }
+  G.path = p; G.arrive = s ? s.id : null; cam.free = false; if (spd === 0) setSpd(1);
+});
+function setSpd(v) { spd = v; for (const [i, k] of [[0, 0], [1, 1], [2, 2], [3, 4]]) $('b' + i).classList.toggle('on', k === v); }
+$('b0').onclick = () => setSpd(0); $('b1').onclick = () => setSpd(1); $('b2').onclick = () => setSpd(2); $('b3').onclick = () => setSpd(4);
+$('home').onclick = () => { cam.free = false; };
+$('reset').onclick = () => { if (confirm('重新开始新游戏？')) { localStorage.removeItem(SAVE); localStorage.removeItem('sbBattle'); localStorage.removeItem('sbResult'); G = newState(); for (let i = 0; i < 4; i++) spawnParty(); cam.free = false; hud(); save(); } };
+addEventListener('keydown', e => { if (e.code === 'Space') { setSpd(spd ? 0 : 1); e.preventDefault(); } });
+addEventListener('pagehide', () => { if (G) save(); });
+
+// ---------- 绘制 ----------
+const faces = {};
+const face = n => { if (!faces[n]) { const i = new Image(); i.src = 'sprites/sg/' + n + '_face.png'; faces[n] = i; } return faces[n]; };
+function drawSite(s, t) {
+  const x = s.x, y = s.y, c = ctx;
+  const col = { shu: '#3a6fd0', wei: '#a82020', neu: '#c9c9c9', bandit: '#222', yellow: '#e0b020' }[s.own];
+  c.save(); c.translate(x, y);
+  const ik = s.id === 'cs' || s.id === 'jx' ? ['town', 96] : ICSITE[s.t];
+  if (icOk(ik[0])) {
+    const h = icon(ik[0], 0, 22, ik[1]);
+    if (s.t === 'camp' && s.cd) { c.fillStyle = '#0008'; c.fillRect(-ik[1] / 2, 22 - h, ik[1], h); }
+    else if (s.own !== 'neu' && s.t !== 'camp') { const fy = 22 - h - 4; c.strokeStyle = '#2a170b'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, fy + 22); c.lineTo(0, fy - 10); c.stroke(); c.fillStyle = col; c.beginPath(); c.moveTo(0, fy - 10); c.lineTo(18, fy - 5 + Math.sin(t / 300) * 1.5); c.lineTo(0, fy + 3); c.fill(); }
+    c.font = '600 14px sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#000b'; c.fillStyle = '#ffe9a8'; c.strokeText(s.nm, 0, 40); c.fillText(s.nm, 0, 40);
+    c.restore(); return;
+  }
+  c.fillStyle = '#0004'; c.beginPath(); c.ellipse(0, 18, s.t === 'city' ? 46 : 30, 12, 0, 0, 7); c.fill();
+  if (s.t === 'city') {
+    c.fillStyle = '#b9ad94'; c.fillRect(-40, -14, 80, 32); c.fillStyle = '#8c8168'; for (let k = -40; k < 40; k += 14) c.fillRect(k, -22, 8, 10);
+    c.fillStyle = '#7b3a22'; c.fillRect(-24, -34, 48, 22); c.beginPath(); c.moveTo(-30, -34); c.lineTo(0, -52); c.lineTo(30, -34); c.fill();
+    c.fillStyle = '#2a170b'; c.fillRect(-7, 2, 14, 16);
+  } else if (s.t === 'village') {
+    for (const [dx, dy] of [[-16, 4], [14, 6], [0, -6]]) { c.fillStyle = '#b08a52'; c.fillRect(dx - 10, dy - 6, 20, 14); c.fillStyle = '#7a4a22'; c.beginPath(); c.moveTo(dx - 13, dy - 6); c.lineTo(dx, dy - 20); c.lineTo(dx + 13, dy - 6); c.fill(); }
+  } else {
+    c.fillStyle = '#6b5030'; for (let k = -24; k <= 24; k += 8) { c.beginPath(); c.moveTo(k - 4, 14); c.lineTo(k, -14 - (k % 16 ? 0 : 6)); c.lineTo(k + 4, 14); c.fill(); }
+    c.fillStyle = '#3a2410'; c.fillRect(-6, 0, 12, 14);
+    if (s.cd) { c.fillStyle = '#0008'; c.fillRect(-30, -20, 60, 40); }
+  }
+  // 旗
+  if (!(s.t === 'camp' && s.cd)) { c.strokeStyle = '#2a170b'; c.lineWidth = 2; c.beginPath(); c.moveTo(s.t === 'city' ? 0 : 20, s.t === 'city' ? -52 : -6); c.lineTo(s.t === 'city' ? 0 : 20, s.t === 'city' ? -74 : -34); c.stroke(); c.fillStyle = col; const fx = s.t === 'city' ? 0 : 20, fy = s.t === 'city' ? -74 : -34; c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + 20, fy + 5 + Math.sin(t / 300) * 1.5); c.lineTo(fx, fy + 12); c.fill(); }
+  c.font = '600 14px sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#000b'; c.fillStyle = '#ffe9a8'; c.strokeText(s.nm, 0, 36); c.fillText(s.nm, 0, 36);
+  c.restore();
+}
+const TKI = { '#2a5cc0': 'shu', '#6b5a3a': 'bandit', '#e0b020': 'yellow', '#a02020': 'wei' };
+function drawToken(x, y, col, nm, fimg, n, big) {
+  const c = ctx, r = big ? 18 : 14, k = TKI[col];
+  if (k && icOk(k)) {
+    const h = icon(k, x, y + 16, big ? 78 : 66);
+    c.font = '700 12px sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#000c'; c.fillStyle = '#fff';
+    const lab = nm + (n != null ? ' ' + n : ''); c.strokeText(lab, x, y + 16 - h - 4); c.fillText(lab, x, y + 16 - h - 4); return;
+  }
+  c.fillStyle = '#0005'; c.beginPath(); c.ellipse(x, y + r, r, r * .35, 0, 0, 7); c.fill();
+  c.fillStyle = col; c.strokeStyle = '#1a0e06'; c.lineWidth = 3; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.stroke();
+  if (fimg && fimg.complete && fimg.naturalWidth) { c.save(); c.beginPath(); c.arc(x, y, r - 2, 0, 7); c.clip(); c.drawImage(fimg, x - r, y - r, r * 2, r * 2); c.restore(); }
+  c.font = '700 12px sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#000c'; c.fillStyle = '#fff';
+  const lab = nm + (n != null ? ' ' + n : ''); c.strokeText(lab, x, y - r - 6); c.fillText(lab, x, y - r - 6);
+}
+function frame(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  if (G) {
+    tick(dt);
+    SC = Math.max(.6, Math.min(1.1, Math.min(VW / 1100, VH / 700)));
+    if (!cam.free) { cam.x += (G.px - cam.x) * Math.min(1, dt * 6); cam.y += (G.py - cam.y) * Math.min(1, dt * 6); }
+    cam.x = Math.max(VW / 2 / SC - 200, Math.min(W - VW / 2 / SC + 200, cam.x)); cam.y = Math.max(VH / 2 / SC - 200, Math.min(H - VH / 2 / SC + 200, cam.y));
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#16200f'; ctx.fillRect(0, 0, VW, VH);
+    ctx.translate(VW / 2, VH / 2); ctx.scale(SC, SC); ctx.translate(-cam.x, -cam.y);
+    ctx.drawImage(BG, 0, 0);
+    // 路径
+    if (G.path.length) { ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(G.px, G.py); for (const p of G.path) ctx.lineTo(p[0], p[1]); ctx.stroke(); ctx.setLineDash([]); }
+    const items = [];
+    for (const s of G.sites) items.push([s.y, () => drawSite(s, now)]);
+    for (const f of FORDS) if (icOk('bridge')) items.push([f.y - 30, () => icon(f.nm === '石桥' ? 'bridge' : 'ferry', f.x, f.y + 20, 76)]);
+    for (const d of DECOR) if (icOk(d[0])) items.push([d[2] - 40, () => icon(d[0], d[1], d[2], d[3])]);
+    for (const p of G.parties) items.push([p.y, () => drawToken(p.x, p.y, KIND[p.k].col, KIND[p.k].nm, p.k === 'wei' ? face('e_inf') : null, p.c.inf + p.c.arc + p.c.cav)]);
+    items.push([G.px, () => drawToken(G.px, G.py, '#2a5cc0', '我军', face('p_inf'), troops(), true)]);
+    items.sort((a, b) => a[0] - b[0]).forEach(i => i[1]());
+    // 季节色调
+    const se = season(Math.floor(G.day)); const tint = { 春: null, 夏: null, 秋: 'rgba(200,120,30,.10)', 冬: 'rgba(200,220,255,.16)' }[se];
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); if (tint) { ctx.fillStyle = tint; ctx.fillRect(0, 0, VW, VH); }
+    if (Math.floor(now / 500) % 8 === 0) hud();
+  }
+  requestAnimationFrame(frame);
+}
+function hud() {
+  if (!G) return;
+  const d = Math.floor(G.day);
+  $('date').innerHTML = `第 <b>${d}</b> 天 · ${season(d)}`; $('ag').textContent = G.ag; $('fd').textContent = G.fd + '（日耗' + Math.ceil(troops() / 10) + '）'; $('tp').textContent = troops();
+  $('party').innerHTML = `长矛兵 ${G.army.inf}　弓手 ${G.army.arc}　骑兵 ${G.army.cav}<br>武将：${G.gens.length ? G.gens.map(n => n + (G.hurt[n] ? '<span style="color:#f88">(伤)</span>' : '')).join('、') : '无'}`;
+}
+
+// ---------- 启动 ----------
+G = load();
+if (!G) { G = newState(); for (let i = 0; i < 4; i++) spawnParty(); logm('出发！点地图移动，进城招兵、买粮、招揽武将。'); }
+else { applyResult(); }
+setSpd(1); hud(); $('log').innerHTML = G.log.slice(-6).map(x => `<div>${x}</div>`).join(''); cam.x = G.px; cam.y = G.py;
+if (DEBUG) window.G = G;
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
