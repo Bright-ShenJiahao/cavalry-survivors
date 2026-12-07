@@ -82,6 +82,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <script src="../assets/spara/meta.js"></script>
 <script src="../assets/immortal/meta.js"></script>
 <script src="sprites/meta.js"></script>
+<script src="sprites/full.js"></script>
 <script>
 'use strict';
 // ===== 基础 =====
@@ -109,6 +110,8 @@ for (const nm of Object.keys(window.FOOT || {})) {
 }
 // 换皮：三国 / 魔幻（单方向立绘，往左走就镜像）
 for (const th in (window.SKIN || {})) for (const k in SKIN[th]) for (const ps of ['idle', 'walk', 'atk']) { const im = new Image(); im.src = `sprites/${th}/${k}_${ps}.png`; IMG['sk' + th + k + ps] = im; }
+// 完整动画（5方向×N帧 + 3帧死亡）：有就优先用
+for (const k in (window.FULL || {})) for (const nm in FULL[k].f) { const im = new Image(); im.src = `sprites/${k}/${nm}.png`; IMG['fu' + k + nm] = im; }
 const THEMES = {
   sg: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
   mh: { side: ['王国', '兽人'], p: { inf: '王国枪兵', arc: '长弓手', cav: '重甲骑士' }, e: { inf: '兽人斧兵', arc: '投矛手', cav: '狼骑兵' } },
@@ -585,6 +588,22 @@ function drawUnit(u) {
     ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], u.r * 1.2 * z, u.r * 0.55 * z, 0, 0, TAU); ctx.fill();
     ctx.strokeStyle = u.sq.sel ? '#ffd860' : u.team === 'p' ? 'rgba(90,170,255,.9)' : 'rgba(255,90,80,.85)'; ctx.lineWidth = Math.max(1, 1.6 * z);
     ctx.beginPath(); ctx.ellipse(p[0], p[1], u.r * 1.15 * z, u.r * 0.5 * z, 0, 0, TAU); ctx.stroke();
+  }
+  const fk = TH + '/' + u.team + '_' + u.type, fu = window.FULL && FULL[fk];
+  if (fu) {
+    let nm, flip = Math.cos(u.a) < 0 ? -1 : 1;
+    if (u.dead) nm = 'd' + Math.min(2, Math.floor((1.4 - u.fly) / 0.18));
+    else {
+      const [dn, fl] = sect(u.a), ta = S.t - (u.atkT ?? -9); flip = fl;
+      const fi = ta < 0.33 ? fu.n - 3 + Math.min(2, Math.floor(ta / 0.11)) : u.v > 15 ? 2 + Math.floor(d.cav ? u.anim : u.wk) % (fu.n - 5) : Math.floor(S.t * 1.6 + u.i) % 2;
+      nm = dn + fi;
+    }
+    const im = IMG['fu' + fk + nm], F = fu.f[nm];
+    if (ready(im) && F) {
+      ctx.save(); ctx.translate(p[0], p[1]); if (flip < 0) ctx.scale(-1, 1); if (u.flash > 0) ctx.globalAlpha = alpha * 0.5;
+      ctx.drawImage(im, -F[2] * z, -F[1] * z, F[0] * z, F[1] * z); ctx.restore();
+    }
+    ctx.globalAlpha = 1; return;
   }
   const sk = window.SKIN && SKIN[TH] && SKIN[TH][u.team + '_' + u.type];
   if (sk) {
