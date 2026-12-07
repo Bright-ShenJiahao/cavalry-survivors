@@ -128,6 +128,7 @@ function setTheme(th) {
   if (S && S.phase === 'deploy') renderDeploy();
 }
 const GRASS = new Image(); GRASS.src = '../assets/ground/grass.jpg';
+const GRASS_G = new Image(); GRASS_G.src = 'sprites/grass_green.jpg';   // 三国用鲜绿草地
 const DIRT = new Image(); DIRT.src = '../assets/ground/dirt.jpg';
 const sect = a => { const s = ((Math.round(Math.atan2(Math.sin(a) * SQ, Math.cos(a)) / (Math.PI / 4)) % 8) + 8) % 8; return H8[s]; };
 
@@ -540,11 +541,12 @@ function squadAt(sx, sy, team) {   // 点旗子或者点到部队里的人
 }
 
 // ===== 画 =====
-let pat = null, patD = null;
+let pat = null, patD = null, patTh = null;
 function drawGround() {
   ctx.save();
   ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z * SQ, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z * SQ));
-  if (!pat && ready(GRASS)) pat = ctx.createPattern(GRASS, 'repeat');
+  const G = TH === 'sg' ? GRASS_G : GRASS; if (patTh !== TH) { pat = null; patTh = TH; }
+  if (!pat && ready(G)) pat = ctx.createPattern(G, 'repeat');
   if (!patD && ready(DIRT)) patD = ctx.createPattern(DIRT, 'repeat');
   ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
   if (patD) {   // 几块踩秃的地
