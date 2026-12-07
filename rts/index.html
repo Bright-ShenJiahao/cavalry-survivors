@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>指挥战斗 · Demo</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#f3efe2;touch-action:none;user-select:none;-webkit-user-select:none}
+#c{position:fixed;inset:0;display:block}
+.wood{background:linear-gradient(#5a3820,#462a17);border:2px solid #2a170b;box-shadow:inset 0 0 0 2px #7a5634,0 3px 0 #0007}
+.btn{cursor:pointer;font:600 15px inherit;color:#f6e6c4;padding:8px 14px;border-radius:4px}
+.btn:hover{filter:brightness(1.15)}.btn.on{outline:2px solid #ffd860;outline-offset:-2px;color:#ffe9a8}
+.btn small{font-size:10px;opacity:.7;margin-left:4px}
+#deploy{position:fixed;left:0;top:0;bottom:0;width:210px;padding:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;background:#2b1a0ee8;border-right:3px solid #1a0e06}
+#deploy[hidden],#bar[hidden],#end[hidden]{display:none}
+#deploy h3{margin:0;font-size:16px;color:#ffe9a8}#deploy .cnt{font-size:13px;color:#d8c8a8}
+#deploy .cards{display:flex;flex-direction:column;gap:8px;flex:1;overflow:auto}
+.card{position:relative;padding:10px 12px;text-align:left}
+.card b{font-size:17px}.card .n{position:absolute;right:10px;top:8px;color:#ffd860;font-weight:700}
+.card .d{display:block;font-size:12px;color:#d8c8a8;margin-top:3px;font-weight:400}
+.card.empty{opacity:.4}
+#deploy .tip{font-size:12px;color:#d8c8a8;line-height:1.5}
+#bar{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:6px;padding:8px;flex-wrap:wrap;justify-content:center;max-width:96vw;box-sizing:border-box;border-radius:6px}
+#bar .sep{width:10px}
+#top{position:fixed;top:8px;left:50%;transform:translateX(-50%);padding:6px 16px;border-radius:6px;font:700 15px inherit;white-space:nowrap}
+#top .p{color:#8ec4ff}#top .e{color:#ff8e7e}
+#hint{position:fixed;top:46px;left:50%;transform:translateX(-50%);font-size:12px;color:#f3efe2;text-shadow:0 1px 3px #000;white-space:nowrap;pointer-events:none}
+#end{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000a}
+#end .box{padding:24px 34px;text-align:center;border-radius:8px}
+#end h2{margin:0 0 8px;font-size:32px}#end p{margin:0 0 16px;color:#e8dcc0}
+@media (max-width:700px) and (orientation:portrait){
+  #deploy{top:auto;width:auto;right:0;height:auto;max-height:46vh;border-right:0;border-top:3px solid #1a0e06}
+  #deploy .cards{flex-direction:row;flex-wrap:wrap}.card{flex:1 1 30%;padding:8px}.card .d{display:none}
+  #deploy .tip{display:none}
+  .btn{font-size:13px;padding:7px 10px}#hint{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top" class="wood"><span class="p">我军 <b id="np">0</b></span>　⚔　<span class="e">敌军 <b id="ne">0</b></span></div>
+<div id="hint"></div>
+<div id="deploy">
+  <h3>部署 <span class="cnt" id="dcnt"></span></h3>
+  <div class="cards" id="cards"></div>
+  <div class="tip">点一个兵种，再点下方虚线框里的空地放下。点已经放下的部队可以收回。</div>
+  <button class="btn wood" id="auto">自动部署</button>
+  <button class="btn wood" id="ready">就绪</button>
+</div>
+<div id="bar" class="wood" hidden>
+  <button class="btn wood" data-sel="all">全选<small>F2</small></button>
+  <button class="btn wood" data-sel="inf">近战<small>F3</small></button>
+  <button class="btn wood" data-sel="arc">远程<small>F4</small></button>
+  <button class="btn wood" data-sel="cav">骑兵<small>F5</small></button>
+  <span class="sep"></span>
+  <button class="btn wood" data-cmd="charge">冲锋<small>C</small></button>
+  <button class="btn wood" data-cmd="hold">停住<small>H</small></button>
+</div>
+<div id="end" hidden><div class="box wood"><h2 id="endT"></h2><p id="endP"></p><button class="btn wood" id="again">再来一局</button></div></div>
+
+<script src="../assets/comp8/meta.js"></script>
+<script src="../assets/pcav8/meta.js"></script>
+<script src="../assets/spara/meta.js"></script>
+<script src="../assets/immortal/meta.js"></script>
+<script>
+'use strict';
+// ===== 基础 =====
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
+addEventListener('resize', resize); resize();
+const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rand = (a, b) => a + Math.random() * (b - a);
+const wrap = a => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
+const SQ = 0.72, FIELD = { w: 1800, h: 1400 };
+const ZONE = { p: { x0: 250, x1: 1550, y0: 980, y1: 1250 }, e: { x0: 250, x1: 1550, y0: 180, y1: 450 } };
+const cam = { x: 900, y: 760, z: 1 };
+const toScr = (x, y, h = 0) => [(x - cam.x) * cam.z + W / 2, ((y - cam.y) * SQ - h) * cam.z + H / 2];
+const toWorld = (sx, sy) => [(sx - W / 2) / cam.z + cam.x, (sy - H / 2) / cam.z / SQ + cam.y];
+function fitCam() { const pw = W < 700 && H > W ? 0 : 210; cam.z = clamp(Math.min((W - pw) / 1400, H / (1150 * SQ)), 0.45, 2.2); cam.x = 900 - pw / 2 / cam.z; cam.y = 760; }
+
+// ===== 图 =====
+const ready = im => im && im.complete && im.naturalWidth > 0;
+const IMG = {};
+const H8 = [['E', 1], ['SE', 1], ['S', 1], ['SE', -1], ['E', -1], ['NE', -1], ['N', 1], ['NE', 1]];
+for (const nm of Object.keys(window.COMBO || {})) for (const d of COMBO[nm].dirs) for (let i = 0; i < 8; i++) { const im = new Image(); im.src = `../assets/${nm}/${d}${i}.png`; IMG[nm + d + i] = im; }
+for (const nm of Object.keys(window.FOOT || {})) {
+  for (const d of FOOT[nm].dirs) for (let i = 0; i < 6; i++) { const im = new Image(); im.src = `../assets/${nm}/${d}${i}.png`; IMG[nm + d + i] = im; }
+  const im = new Image(); im.src = `../assets/${nm}/fly.png`; IMG[nm + 'fly'] = im;
+}
+const GRASS = new Image(); GRASS.src = '../assets/ground/grass.jpg';
+const DIRT = new Image(); DIRT.src = '../assets/ground/dirt.jpg';
+const sect = a => { const s = ((Math.round(Math.atan2(Math.sin(a) * SQ, Math.cos(a)) / (Math.PI / 4)) % 8) + 8) % 8; return H8[s]; };
+
+// ===== 兵种 =====
+const T = {
+  inf: { nm: '近战', ic: '刀', d: '持盾长矛兵，顶在前面', spr: 'immortal', sc: 1.05, hp: 70, dmg: 10, reach: 6, spd: 55, cd: 1.0, n: 16, cols: 4, gap: 15, r: 7 },
+  arc: { nm: '远程', ic: '弓', d: '弓手，站在后面放箭', spr: 'spara', sc: 1, hp: 40, dmg: 7, rng: 240, spd: 52, cd: 1.8, n: 12, cols: 6, gap: 14, r: 7, ranged: true },
+  cav: { nm: '骑兵', ic: '马', d: '冲锋撞阵，绕后打弓手', spr: { p: 'comp8', e: 'pcav8' }, hp: 120, dmg: 12, reach: 8, spd: 150, cd: 0.9, n: 8, cols: 4, gap: 26, r: 12, cav: true },
+};
+const ARMY = { inf: 3, arc: 2, cav: 2 };   // 双方编制一样
+
+// ===== 状态 =====
+let S;
+function newGame() {
+  S = { phase: 'deploy', t: 0, squads: [], units: [], arrows: [], marks: [], pool: { ...ARMY }, pick: null, over: false };
+  // 敌军预先摆好：前排近战，后排弓手，两翼骑兵
+  const e = (type, x, y) => makeSquad('e', type, x, y, Math.PI / 2);
+  e('inf', 620, 400); e('inf', 900, 400); e('inf', 1180, 400);
+  e('arc', 760, 290); e('arc', 1040, 290);
+  e('cav', 380, 330); e('cav', 1420, 330);
+  fitCam(); renderDeploy(); ui();
+}
+let SID = 0;
+function makeSquad(team, type, cx, cy, f) {
+  const d = T[type], sq = { id: SID++, team, type, cx, cy, f, mode: 'hold', tx: cx, ty: cy, sel: false, units: [] };
+  for (let i = 0; i < d.n; i++) {
+    const p = slotPos(sq, i);
+    const u = { sq, team, type, x: p[0] + rand(-2, 2), y: p[1] + rand(-2, 2), a: f, v: 0, hp: d.hp, max: d.hp, cd: rand(0, d.cd), i, dead: false, fly: 0, wk: 0, anim: 0, r: d.r, flash: 0, rt: 0, tgt: null, stun: 0 };
+    sq.units.push(u); S.units.push(u);
+  }
+  S.squads.push(sq); return sq;
+}
+function slotPos(sq, i) {   // 方阵：第一排在最前面，往后排
+  const d = T[sq.type], rows = Math.ceil(d.n / d.cols), c = i % d.cols, r = Math.floor(i / d.cols);
+  const ox = (c - (d.cols - 1) / 2) * d.gap, oy = (r - (rows - 1) / 2) * d.gap;
+  const fx = Math.cos(sq.f), fy = Math.sin(sq.f), rx = -fy, ry = fx;
+  return [sq.tx + rx * ox - fx * oy, sq.ty + ry * ox - fy * oy];
+}
+const alive = sq => sq.units.filter(u => !u.dead);
+function centroid(sq) { const a = alive(sq); if (!a.length) return [sq.tx, sq.ty]; let x = 0, y = 0; for (const u of a) { x += u.x; y += u.y; } return [x / a.length, y / a.length]; }
+
+// ===== 空间网格（找最近的敌人、互相挤开） =====
+const CELL = 40; let GRID = new Map();
+function buildGrid() { GRID = new Map(); for (const u of S.units) { if (u.dead) continue; const k = ((u.x / CELL) | 0) + ',' + ((u.y / CELL) | 0); let a = GRID.get(k); if (!a) GRID.set(k, a = []); a.push(u); } }
+function near(x, y, r, fn) { const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL), y0 = Math.floor((y - r) / CELL), y1 = Math.floor((y + r) / CELL); for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const a = GRID.get(i + ',' + j); if (a) for (const u of a) fn(u); } }
+function nearestEnemy(u, r, pref) {
+  let best = null, bd = r * r;
+  if (r > 500) { for (const o of S.units) { if (o.dead || o.team === u.team) continue; const d = ((o.x - u.x) ** 2 + (o.y - u.y) ** 2) * (pref && o.type === pref ? 0.15 : 1); if (d < bd) { bd = d; best = o; } } return best; }
+  near(u.x, u.y, r, o => { if (o.team === u.team) return; const d = (o.x - u.x) ** 2 + (o.y - u.y) ** 2; if (d < bd) { bd = d; best = o; } });
+  return best;
+}
+
+// ===== 战斗 =====
+function hit(o, dmg, kx, ky, push) {
+  if (o.dead) return;
+  o.hp -= dmg; o.flash = 0.12;
+  if (push) { o.x += kx * push; o.y += ky * push; if ((o.stunImm || 0) <= S.t) { o.stun = 0.45; o.stunImm = S.t + 2; } }   // 被撞开会踉跄一下，2 秒内不会再被撞晕
+  if (o.hp <= 0) { o.dead = true; o.fly = 1.4; o.rot = rand(-2, 2); o.vx = kx * 60; o.vy = ky * 60; S.marks.push({ x: o.x, y: o.y, t: 0, k: 'blood' }); }
+}
+function updUnit(u, dt) {
+  const d = T[u.type], sq = u.sq;
+  if (u.flash > 0) u.flash -= dt;
+  u.cd -= dt;
+  if (u.stun > 0) { u.stun -= dt; return; }
+  // 找目标
+  u.rt -= dt;
+  if (u.rt <= 0 || (u.tgt && u.tgt.dead)) {
+    u.rt = rand(0.3, 0.6);
+    if (sq.mode === 'charge') u.tgt = nearestEnemy(u, 3000, d.cav ? 'arc' : null);   // 骑兵冲锋时优先找弓手
+    else if (d.ranged) u.tgt = nearestEnemy(u, d.rng);
+    else u.tgt = nearestEnemy(u, sq.mode === 'move' ? 22 : d.cav ? 140 : 60);   // 停住时：步兵迎击身边的敌人，骑兵会去截住靠近的敌人
+  }
+  const t = u.tgt && !u.tgt.dead ? u.tgt : null;
+  // 往哪走
+  let gx, gy, stopAt = 3, fight = false;
+  if (t) {
+    const dist = Math.hypot(t.x - u.x, t.y - u.y);
+    if (d.ranged) {
+      if (dist > d.rng * 0.92 && sq.mode === 'charge') { gx = t.x; gy = t.y; }
+      else { const p = slotPos(sq, u.i); gx = sq.mode === 'charge' ? u.x : p[0]; gy = sq.mode === 'charge' ? u.y : p[1]; fight = dist <= d.rng; }
+    } else { gx = t.x; gy = t.y; stopAt = u.r + t.r + d.reach - 2; fight = dist <= u.r + t.r + d.reach; }
+  } else { const p = slotPos(sq, u.i); gx = p[0]; gy = p[1]; }
+  // 移动：步兵直接走，骑兵有加速度和转向（越快转得越慢）
+  const dx = gx - u.x, dy = gy - u.y, dd = Math.hypot(dx, dy);
+  if (d.cav) {
+    const want = dd > stopAt + 4 ? d.spd * (sq.mode === 'move' && !t ? clamp(dd / 120, 0.25, 1) : 1) : 0;
+    const ta = Math.atan2(dy, dx), turn = 3.2 * (1 - 0.6 * u.v / d.spd);
+    if (dd > 2) u.a += clamp(wrap(ta - u.a), -turn * dt, turn * dt);
+    const face = Math.cos(wrap(ta - u.a));
+    u.v += clamp(want * Math.max(0.2, face) - u.v, -220 * dt, 110 * dt);
+    u.x += Math.cos(u.a) * u.v * dt; u.y += Math.sin(u.a) * u.v * dt;
+    u.anim += u.v * dt * 0.06;
+  } else if (dd > stopAt) {
+    const sp = Math.min(d.spd, dd / dt * 0.5);
+    u.x += dx / dd * sp * dt; u.y += dy / dd * sp * dt; u.a = Math.atan2(dy, dx); u.wk += sp * dt * 0.11; u.v = sp;
+  } else { u.v = 0; if (t) u.a = Math.atan2(t.y - u.y, t.x - u.x); else u.a = sq.f; }
+  // 打
+  if (fight && t && u.cd <= 0) {
+    u.cd = d.cd * rand(0.85, 1.15);
+    const kx = (t.x - u.x) / (Math.hypot(t.x - u.x, t.y - u.y) || 1), ky = (t.y - u.y) / (Math.hypot(t.x - u.x, t.y - u.y) || 1);
+    if (d.ranged) {
+      const dist = Math.hypot(t.x - u.x, t.y - u.y);
+      S.arrows.push({ x0: u.x, y0: u.y, x1: t.x + rand(-6, 6), y1: t.y + rand(-6, 6), t: 0, T: dist / 300 + 0.25, h: dist * 0.22 + 20, tgt: t, dmg: d.dmg, team: u.team });
+      u.a = Math.atan2(t.y - u.y, t.x - u.x);
+    } else if (d.cav && u.v > d.spd * 0.6) {   // 骑兵冲锋撞阵：伤害翻倍并撞开，自己掉速
+      hit(t, d.dmg * 2.6, kx, ky, t.type === 'cav' ? 8 : 22); u.v *= 0.55; u.cd = 0.35;
+      let n = 0; near(t.x, t.y, 24, o => { if (o.team !== u.team && o !== t && n < 2) { n++; hit(o, d.dmg * 0.6, kx, ky, 10); } });
+    } else hit(t, d.dmg, kx, ky, 0);
+  }
+}
+function updSquad(sq, dt) {
+  const a = alive(sq); if (!a.length) return;
+  if (sq.mode === 'move') {
+    let far = 0; for (const u of a) { const p = slotPos(sq, u.i); far += Math.hypot(p[0] - u.x, p[1] - u.y); }
+    if (far / a.length < 10) sq.mode = 'hold';
+  }
+}
+// 敌军：开局 2 秒后，步兵和骑兵冲锋；弓手往前走到射程再停下来放箭
+function enemyAI(dt) {
+  if (S.t < 2) return;
+  for (const sq of S.squads) {
+    if (sq.team !== 'e' || !alive(sq).length) continue;
+    if (sq.type !== 'arc') { sq.mode = 'charge'; continue; }
+    sq.ait = (sq.ait || 0) - dt; if (sq.ait > 0) continue; sq.ait = 1;
+    const c = centroid(sq); let best = null, bd = 1e9;
+    for (const o of S.squads) { if (o.team !== 'p' || !alive(o).length) continue; const oc = centroid(o), d = Math.hypot(oc[0] - c[0], oc[1] - c[1]); if (d < bd) { bd = d; best = oc; } }
+    if (best && bd > T.arc.rng * 0.9) { const k = (bd - T.arc.rng * 0.8) / bd; sq.tx = c[0] + (best[0] - c[0]) * k; sq.ty = c[1] + (best[1] - c[1]) * k; sq.f = Math.atan2(best[1] - c[1], best[0] - c[0]); sq.mode = 'move'; }
+  }
+}
+function separate() {   // 互相挤开：同阵营软一点，敌我之间是硬碰撞（顶住阵线）
+  for (const u of S.units) {
+    if (u.dead) continue;
+    near(u.x, u.y, 28, o => {
+      if (o === u || o.dead || o.id < u.id) return;
+      const dx = o.x - u.x, dy = o.y - u.y, rr = u.r + o.r, d2 = dx * dx + dy * dy;
+      if (d2 >= rr * rr || d2 < 0.01) return;
+      const d = Math.sqrt(d2), push = (rr - d) * (o.team === u.team ? 0.35 : 0.5), nx = dx / d, ny = dy / d;
+      const mu = T[u.type].cav ? 0.3 : 0.5, mo = T[o.type].cav ? 0.3 : 0.5;   // 骑兵更重，不容易被挤开
+      u.x -= nx * push * (mu / (mu + mo)) * 2; u.y -= ny * push * (mu / (mu + mo)) * 2;
+      o.x += nx * push * (mo / (mu + mo)) * 2; o.y += ny * push * (mo / (mu + mo)) * 2;
+    });
+  }
+}
+let UID = 0;
+function update(dt) {
+  if (S.phase !== 'battle' || S.over) return;
+  S.t += dt;
+  for (const u of S.units) if (u.id === undefined) u.id = UID++;
+  buildGrid();
+  enemyAI(dt);
+  for (const sq of S.squads) updSquad(sq, dt);
+  for (const u of S.units) if (!u.dead) updUnit(u, dt);
+  for (const u of S.units) if (u.dead && u.fly > 0) { u.fly -= dt; u.x += u.vx * dt; u.y += u.vy * dt; u.vx *= 0.9; u.vy *= 0.9; }
+  buildGrid(); separate();
+  for (const ar of S.arrows) {
+    ar.t += dt;
+    if (ar.t >= ar.T && !ar.done) {
+      ar.done = true;
+      if (ar.tgt && !ar.tgt.dead && Math.hypot(ar.tgt.x - ar.x1, ar.tgt.y - ar.y1) < 16) hit(ar.tgt, ar.dmg, 0, 0, 0);
+      else { let hitU = null; near(ar.x1, ar.y1, 12, o => { if (!hitU && o.team !== ar.team && Math.hypot(o.x - ar.x1, o.y - ar.y1) < 10) hitU = o; }); if (hitU) hit(hitU, ar.dmg, 0, 0, 0); else S.marks.push({ x: ar.x1, y: ar.y1, t: 0, k: 'stuck', a: Math.atan2(ar.y1 - ar.y0, ar.x1 - ar.x0) }); }
+    }
+  }
+  S.arrows = S.arrows.filter(a => !a.done);
+  for (const m of S.marks) m.t += dt;
+  S.marks = S.marks.filter(m => m.t < (m.k === 'order' ? 1 : 8));
+  ui();
+  const np = S.units.filter(u => !u.dead && u.team === 'p').length, ne = S.units.filter(u => !u.dead && u.team === 'e').length;
+  if (!np || !ne) { S.over = true; setTimeout(() => endGame(!!np), 900); }
+}
+
+// ===== 命令 =====
+const selected = () => S.squads.filter(s => s.sel && s.team === 'p' && alive(s).length);
+function selectType(k) { for (const s of S.squads) if (s.team === 'p') s.sel = alive(s).length > 0 && (k === 'all' || s.type === k); }
+function orderMove(wx, wy) {
+  const sel = selected(); if (!sel.length) return;
+  let gx = 0, gy = 0; const cs = sel.map(centroid); for (const c of cs) { gx += c[0]; gy += c[1]; } gx /= cs.length; gy /= cs.length;
+  const f = Math.hypot(wx - gx, wy - gy) > 20 ? Math.atan2(wy - gy, wx - gx) : sel[0].f;
+  const da = wrap(f - sel[0].f);
+  sel.forEach((s, i) => {   // 保持各部队之间的相对位置，整体转向行进方向
+    const ox = cs[i][0] - gx, oy = cs[i][1] - gy, c = Math.cos(da), sn = Math.sin(da);
+    s.tx = wx + ox * c - oy * sn; s.ty = wy + ox * sn + oy * c; s.f = f; s.mode = 'move';
+    for (const u of s.units) u.tgt = null;
+  });
+  S.marks.push({ x: wx, y: wy, t: 0, k: 'order' });
+}
+function orderCharge() { for (const s of selected()) { s.mode = 'charge'; for (const u of s.units) u.rt = 0; } }
+function orderHold() { for (const s of selected()) { const c = centroid(s); s.tx = c[0]; s.ty = c[1]; s.mode = 'hold'; } }
+
+// ===== 部署 =====
+function inZone(x, y) { const z = ZONE.p; return x > z.x0 && x < z.x1 && y > z.y0 && y < z.y1; }
+function placeSquad(type, x, y) {
+  if (!S.pool[type]) return;
+  x = clamp(x, ZONE.p.x0 + 60, ZONE.p.x1 - 60); y = clamp(y, ZONE.p.y0 + 40, ZONE.p.y1 - 40);
+  makeSquad('p', type, x, y, -Math.PI / 2); S.pool[type]--;
+  if (!S.pool[type]) S.pick = Object.keys(S.pool).find(k => S.pool[k] > 0) || null;
+  renderDeploy();
+}
+function autoDeploy() {   // 前排近战，后排弓手，两翼骑兵
+  const spots = { inf: [[620, 1040], [900, 1040], [1180, 1040]], arc: [[760, 1160], [1040, 1160]], cav: [[380, 1100], [1420, 1100]] };
+  for (const k of Object.keys(S.pool)) {
+    for (const p of spots[k]) {
+      if (!S.pool[k]) break;
+      if (S.squads.some(s => s.team === 'p' && Math.hypot(s.tx - p[0], s.ty - p[1]) < 90)) continue;
+      placeSquad(k, p[0], p[1]);
+    }
+    let tries = 0; while (S.pool[k] > 0 && tries++ < 20) placeSquad(k, rand(ZONE.p.x0 + 80, ZONE.p.x1 - 80), rand(ZONE.p.y0 + 50, ZONE.p.y1 - 50));
+  }
+}
+function removeSquad(sq) { S.squads = S.squads.filter(s => s !== sq); S.units = S.units.filter(u => u.sq !== sq); S.pool[sq.type]++; renderDeploy(); }
+function startBattle() {
+  if (!S.squads.some(s => s.team === 'p')) autoDeploy();
+  S.phase = 'battle'; selectType('all');
+  document.getElementById('deploy').hidden = true; document.getElementById('bar').hidden = false;
+  fitCam(); cam.x = 900; ui();
+}
+function renderDeploy() {
+  const el = document.getElementById('cards');
+  el.innerHTML = Object.keys(T).map(k => `<button class="btn wood card ${S.pool[k] ? '' : 'empty'} ${S.pick === k ? 'on' : ''}" data-k="${k}"><b>${T[k].nm}</b><span class="n">×${S.pool[k]}</span><span class="d">${T[k].d} · 每队 ${T[k].n} 人</span></button>`).join('');
+  el.querySelectorAll('.card').forEach(b => b.onclick = () => { if (S.pool[b.dataset.k]) { S.pick = b.dataset.k; renderDeploy(); } });
+  const left = Object.values(S.pool).reduce((a, b) => a + b, 0), tot = Object.values(ARMY).reduce((a, b) => a + b, 0);
+  document.getElementById('dcnt').textContent = `已部署 ${tot - left}/${tot}`;
+  document.getElementById('deploy').hidden = false; document.getElementById('bar').hidden = true;
+  if (!S.pick) S.pick = Object.keys(S.pool).find(k => S.pool[k] > 0) || null;
+}
+function ui() {
+  document.getElementById('np').textContent = S.units.filter(u => !u.dead && u.team === 'p').length;
+  document.getElementById('ne').textContent = S.units.filter(u => !u.dead && u.team === 'e').length;
+  const touch = matchMedia('(pointer:coarse)').matches;
+  document.getElementById('hint').textContent = S.phase === 'deploy' ? '部署阶段：在下方虚线框里摆好部队，然后点「就绪」'
+    : touch ? '点部队的旗子选中，再点地面让他们走过去；单指拖动看地图，双指缩放' : '左键点旗子或拉框选中部队，右键（或左键点地面）下令移动；WASD 移动镜头，滚轮缩放';
+  document.querySelectorAll('#bar [data-sel]').forEach(b => { const k = b.dataset.sel, ps = S.squads.filter(s => s.team === 'p' && alive(s).length); b.classList.toggle('on', ps.length > 0 && ps.every(s => s.sel === (k === 'all' || s.type === k))); });
+}
+function endGame(win) {
+  document.getElementById('endT').textContent = win ? '胜利！' : '战败';
+  const np = S.units.filter(u => !u.dead && u.team === 'p').length, tot = S.units.filter(u => u.team === 'p').length;
+  document.getElementById('endP').textContent = `我军剩余 ${np} / ${tot}　用时 ${Math.round(S.t)} 秒`;
+  document.getElementById('end').hidden = false;
+}
+document.getElementById('auto').onclick = autoDeploy;
+document.getElementById('ready').onclick = startBattle;
+document.getElementById('again').onclick = () => { document.getElementById('end').hidden = true; newGame(); };
+document.querySelectorAll('#bar [data-sel]').forEach(b => b.onclick = () => { selectType(b.dataset.sel); ui(); });
+document.querySelector('#bar [data-cmd=charge]').onclick = orderCharge;
+document.querySelector('#bar [data-cmd=hold]').onclick = orderHold;
+
+// ===== 输入：点选 / 拉框 / 下令 / 拖动镜头 / 缩放 =====
+const ptrs = new Map(); let drag = null, pinch = null;
+const keys = {};
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  const map = { F2: 'all', F3: 'inf', F4: 'arc', F5: 'cav' };
+  if (map[e.code] && S.phase === 'battle') { e.preventDefault(); selectType(map[e.code]); ui(); }
+  if (e.code === 'KeyC') orderCharge();
+  if (e.code === 'KeyH') orderHold();
+});
+addEventListener('keyup', e => keys[e.code] = false);
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+function zoomAt(sx, sy, k) { const [wx, wy] = toWorld(sx, sy); cam.z = clamp(cam.z * k, 0.4, 3); const [nx, ny] = toWorld(sx, sy); cam.x += wx - nx; cam.y += wy - ny; }
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag = null; return; }
+  drag = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, btn: e.button, touch: e.pointerType !== 'mouse', moved: false, cx: cam.x, cy: cam.y };
+});
+cv.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y); zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch.d); pinch.d = d; return; }
+  if (!drag) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) > 8) drag.moved = true;
+  const pan = drag.touch || drag.btn === 1 || drag.btn === 2 || S.phase === 'deploy';
+  if (drag.moved && pan) { cam.x = drag.cx - (drag.x - drag.x0) / cam.z; cam.y = drag.cy - (drag.y - drag.y0) / cam.z / SQ; }
+});
+cv.addEventListener('pointerup', e => {
+  ptrs.delete(e.pointerId);
+  if (pinch) { if (ptrs.size < 2) pinch = null; drag = null; return; }
+  if (!drag) return;
+  const dg = drag; drag = null;
+  const [wx, wy] = toWorld(e.clientX, e.clientY);
+  if (dg.moved) {
+    if (!dg.touch && dg.btn === 0 && S.phase === 'battle') {   // 拉框选
+      const [ax, ay] = toWorld(Math.min(dg.x0, e.clientX), Math.min(dg.y0, e.clientY)), [bx, by] = toWorld(Math.max(dg.x0, e.clientX), Math.max(dg.y0, e.clientY));
+      for (const s of S.squads) if (s.team === 'p') { const c = centroid(s); s.sel = alive(s).length > 0 && c[0] > ax && c[0] < bx && c[1] > ay && c[1] < by; }
+      ui();
+    }
+    return;
+  }
+  // 点击
+  if (S.phase === 'deploy') {
+    const sq = squadAt(e.clientX, e.clientY, 'p');
+    if (sq) { removeSquad(sq); return; }
+    if (S.pick && inZone(wx, wy)) placeSquad(S.pick, wx, wy);
+    return;
+  }
+  if (dg.btn === 2) { orderMove(wx, wy); return; }
+  const sq = squadAt(e.clientX, e.clientY, 'p');
+  if (sq) { if (!e.shiftKey) for (const s of S.squads) s.sel = false; sq.sel = !sq.sel || !e.shiftKey; ui(); return; }
+  if (selected().length) orderMove(wx, wy);
+});
+function squadAt(sx, sy, team) {   // 点旗子或者点到部队里的人
+  let best = null, bd = 30;
+  for (const s of S.squads) {
+    if (s.team !== team || !alive(s).length) continue;
+    const c = centroid(s), p = toScr(c[0], c[1]); const fy = p[1] - 46 * Math.min(1.4, cam.z);
+    const d = Math.hypot(p[0] - sx, fy - sy); if (d < bd) { bd = d; best = s; }
+    for (const u of s.units) { if (u.dead) continue; const q = toScr(u.x, u.y); const du = Math.hypot(q[0] - sx, q[1] - 10 * cam.z - sy); if (du < Math.max(12, 14 * cam.z) && du < bd) { bd = du; best = s; } }
+  }
+  return best;
+}
+
+// ===== 画 =====
+let pat = null, patD = null;
+function drawGround() {
+  ctx.save();
+  ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z * SQ, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z * SQ));
+  if (!pat && ready(GRASS)) pat = ctx.createPattern(GRASS, 'repeat');
+  if (!patD && ready(DIRT)) patD = ctx.createPattern(DIRT, 'repeat');
+  ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
+  if (patD) {   // 几块踩秃的地
+    ctx.globalAlpha = 0.55; ctx.fillStyle = patD;
+    for (const [x, y, r] of [[500, 700, 120], [1300, 760, 150], [900, 620, 90], [1100, 1050, 80], [350, 300, 100]]) { ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.8, 0.3, 0, TAU); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = 'rgba(0,0,0,.25)';   // 战场外面压暗
+  ctx.fillRect(-800, -800, FIELD.w + 1600, 800); ctx.fillRect(-800, FIELD.h, FIELD.w + 1600, 800); ctx.fillRect(-800, 0, 800, FIELD.h); ctx.fillRect(FIELD.w, 0, 800, FIELD.h);
+  // 部署区：绿色虚线
+  ctx.setLineDash([14, 10]); ctx.lineWidth = 2 / cam.z;
+  for (const [k, col] of [['p', 'rgba(120,255,140,.75)'], ['e', 'rgba(255,120,110,.5)']]) {
+    const z = ZONE[k]; if (S.phase !== 'deploy' && k === 'p') continue;
+    ctx.strokeStyle = col; ctx.strokeRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
+    if (S.phase === 'deploy' && k === 'p') { ctx.fillStyle = 'rgba(120,255,140,.06)'; ctx.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0); }
+  }
+  ctx.setLineDash([]);
+  // 血迹、插地上的箭、命令标记
+  for (const m of S.marks) {
+    if (m.k === 'blood') { ctx.globalAlpha = 0.5 * clamp(1 - m.t / 8, 0, 1); ctx.fillStyle = '#5a1410'; ctx.beginPath(); ctx.ellipse(m.x, m.y, 6, 5, 0, 0, TAU); ctx.fill(); }
+    else if (m.k === 'stuck') { ctx.globalAlpha = clamp(1 - m.t / 8, 0, 1); ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x - Math.cos(m.a) * 6, m.y - Math.sin(m.a) * 6); ctx.stroke(); }
+    else if (m.k === 'order') { const k = m.t; ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#ffd860'; ctx.lineWidth = 3 / cam.z; ctx.beginPath(); ctx.ellipse(m.x, m.y, 14 + 20 * k, (14 + 20 * k), 0, 0, TAU); ctx.stroke(); }
+  }
+  ctx.globalAlpha = 1;
+  // 选中部队的目标位置
+  if (S.phase === 'battle') for (const s of selected()) if (s.mode === 'move') {
+    ctx.strokeStyle = 'rgba(255,216,96,.5)'; ctx.lineWidth = 1.5 / cam.z; ctx.setLineDash([6, 6]);
+    const c = centroid(s); ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(s.tx, s.ty); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,216,96,.18)'; ctx.beginPath(); ctx.ellipse(s.tx, s.ty, 30, 30, 0, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawUnit(u) {
+  const d = T[u.type], z = cam.z, p = toScr(u.x, u.y);
+  if (p[0] < -60 || p[0] > W + 60 || p[1] < -80 || p[1] > H + 60) return;
+  const alpha = u.dead ? clamp(u.fly, 0, 1) : 1;
+  if (alpha <= 0) return;
+  ctx.globalAlpha = alpha;
+  // 脚下：阵营色圈（选中时金色）
+  if (!u.dead) {
+    ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], u.r * 1.2 * z, u.r * 0.55 * z, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = u.sq.sel ? '#ffd860' : u.team === 'p' ? 'rgba(90,170,255,.9)' : 'rgba(255,90,80,.85)'; ctx.lineWidth = Math.max(1, 1.6 * z);
+    ctx.beginPath(); ctx.ellipse(p[0], p[1], u.r * 1.15 * z, u.r * 0.5 * z, 0, 0, TAU); ctx.stroke();
+  }
+  if (d.cav) {
+    const nm = d.spr[u.team], C = window.COMBO && COMBO[nm], [dn, flip] = sect(u.a), di = C ? C.dirs.indexOf(dn) : -1;
+    const fi = u.v < 15 ? Math.floor(S.t * 1.6 + u.i) % 2 : 2 + Math.floor(u.anim) % 6, im = IMG[nm + dn + fi], F = C && C.frames[di] && C.frames[di][fi];
+    if (C && ready(im) && F) {
+      ctx.save(); ctx.translate(p[0], p[1] - F.up * z); if (u.dead) { ctx.rotate(u.rot * (1 - u.fly / 1.4) * 0.6); }
+      if (flip < 0) ctx.scale(-1, 1); if (u.flash > 0) ctx.globalAlpha = alpha * 0.5;
+      ctx.drawImage(im, -F.ax * z, -F.h * z, F.w * z, F.h * z); ctx.restore();
+    }
+  } else {
+    const nm = d.spr, C = window.FOOT && FOOT[nm];
+    if (!C) return;
+    if (u.dead) {
+      const im = IMG[nm + 'fly']; if (!ready(im)) return;
+      const w = C.fly.w * d.sc * z, h = C.fly.h * d.sc * z;
+      ctx.save(); ctx.translate(p[0], p[1] - h / 2); ctx.rotate(u.rot * (1 - u.fly / 1.4)); ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore();
+    } else {
+      const [dn, flip] = sect(u.a), di = C.dirs.indexOf(dn), fi = u.v > 1 ? Math.floor(u.wk) % 6 : 0, im = IMG[nm + dn + fi], F = C.frames[di] && C.frames[di][fi];
+      if (ready(im) && F) {
+        const sc = d.sc * z;
+        ctx.save(); ctx.translate(p[0], p[1] - F.up * sc); if (flip < 0) ctx.scale(-1, 1); if (u.flash > 0) ctx.globalAlpha = 0.5;
+        ctx.drawImage(im, -F.ax * sc, -F.h * sc, F.w * sc, F.h * sc); ctx.restore();
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawArrows() {
+  ctx.strokeStyle = '#2a1c10'; ctx.lineWidth = Math.max(1, 1.4 * cam.z);
+  for (const a of S.arrows) {
+    const k = a.t / a.T, x = a.x0 + (a.x1 - a.x0) * k, y = a.y0 + (a.y1 - a.y0) * k, h = Math.sin(Math.PI * k) * a.h + 14 * (1 - k);
+    const k2 = Math.min(1, k + 0.04), x2 = a.x0 + (a.x1 - a.x0) * k2, y2 = a.y0 + (a.y1 - a.y0) * k2, h2 = Math.sin(Math.PI * k2) * a.h + 14 * (1 - k2);
+    const p = toScr(x, y, h), q = toScr(x2, y2, h2), ang = Math.atan2(q[1] - p[1], q[0] - p[0]), L = 7 * cam.z;
+    ctx.beginPath(); ctx.moveTo(p[0] - Math.cos(ang) * L, p[1] - Math.sin(ang) * L); ctx.lineTo(p[0] + Math.cos(ang) * L, p[1] + Math.sin(ang) * L); ctx.stroke();
+  }
+}
+function drawBanners() {   // 每支部队头上一面旗：兵种 + 剩余人数，点它选中
+  for (const s of S.squads) {
+    const a = alive(s); if (!a.length) continue;
+    const c = centroid(s), p = toScr(c[0], c[1]), k = Math.min(1.4, Math.max(0.8, cam.z)), y = p[1] - 46 * k;
+    const col = s.team === 'p' ? '#2f5fb8' : '#a8322a';
+    ctx.strokeStyle = '#2a1a0a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p[0] - 10 * k, y - 10 * k); ctx.lineTo(p[0] - 10 * k, y + 16 * k); ctx.stroke();
+    ctx.fillStyle = col; ctx.fillRect(p[0] - 10 * k, y - 10 * k, 24 * k, 16 * k);
+    if (s.sel) { ctx.strokeStyle = '#ffd860'; ctx.lineWidth = 2; ctx.strokeRect(p[0] - 10 * k, y - 10 * k, 24 * k, 16 * k); }
+    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(11 * k)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(T[s.type].ic, p[0] + 2 * k, y - 2 * k);
+    ctx.font = `bold ${Math.round(10 * k)}px sans-serif`; ctx.fillStyle = '#f3efe2'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+    const txt = a.length + (s.team === 'p' && S.phase === 'battle' ? (s.mode === 'charge' ? ' 冲锋' : s.mode === 'move' ? ' 行进' : '') : '');
+    ctx.strokeText(txt, p[0] + 2 * k, y + 14 * k); ctx.fillText(txt, p[0] + 2 * k, y + 14 * k);
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+function drawBox() {
+  if (!drag || !drag.moved || drag.touch || drag.btn !== 0 || S.phase !== 'battle') return;
+  ctx.strokeStyle = '#ffd860'; ctx.lineWidth = 1.5; ctx.fillStyle = 'rgba(255,216,96,.12)';
+  const x = Math.min(drag.x0, drag.x), y = Math.min(drag.y0, drag.y), w = Math.abs(drag.x - drag.x0), h = Math.abs(drag.y - drag.y0);
+  ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
+}
+function render() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawGround();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const list = S.units.filter(u => !u.dead || u.fly > 0).sort((a, b) => a.y - b.y);
+  for (const u of list) drawUnit(u);
+  drawArrows(); drawBanners(); drawBox();
+}
+
+// ===== 主循环 =====
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const ps = 600 / cam.z * dt;   // WASD / 方向键 移动镜头
+  if (keys.KeyW || keys.ArrowUp) cam.y -= ps / SQ; if (keys.KeyS || keys.ArrowDown) cam.y += ps / SQ;
+  if (keys.KeyA || keys.ArrowLeft) cam.x -= ps; if (keys.KeyD || keys.ArrowRight) cam.x += ps;
+  cam.x = clamp(cam.x, -100, FIELD.w + 100); cam.y = clamp(cam.y, -100, FIELD.h + 100);
+  update(dt); render();
+  requestAnimationFrame(frame);
+}
+newGame();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
