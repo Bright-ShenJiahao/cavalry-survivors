@@ -25,7 +25,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 #cardsBar{position:fixed;left:0;right:0;margin:0 auto;width:fit-content;bottom:72px;display:flex;gap:5px;max-width:96vw;overflow-x:auto;padding:4px}
 #cardsBar[hidden],#paused[hidden]{display:none}
 .uc{flex:0 0 auto;width:62px;padding:5px 4px 4px;border-radius:5px;cursor:pointer;text-align:center;font:600 12px inherit;color:#f6e6c4;position:relative}
-.uc .ic{font-size:18px;line-height:20px;height:30px}.uc .ic img{width:30px;height:30px;border-radius:3px;background:#0004}
+.uc .gn{font-size:11px;color:#ffd860;white-space:nowrap}.uc .gn.rdy::after{content:'★';margin-left:1px}.uc .gn.on{color:#fff6b0;text-shadow:0 0 6px #ffd860}.uc .gn.dead{color:#888;text-decoration:line-through}.uc .ic{font-size:18px;line-height:20px;height:30px}.uc .ic img{width:30px;height:30px;border-radius:3px;background:#0004}
 .card img{width:40px;height:40px;float:left;margin:0 8px 0 0;border-radius:4px;background:#0004}
 #theme{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;color:#d8c8a8}#theme .btn{padding:3px 7px;font-size:12px;white-space:nowrap}.uc .nm{font-size:11px}
 .uc .hb,.uc .mb{height:4px;margin-top:3px;border-radius:2px;background:#0007;overflow:hidden}.uc .hb i,.uc .mb i{display:block;height:100%}
@@ -34,6 +34,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 .uc .st{position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:10px;padding:0 4px;border-radius:3px;background:#a8322a;color:#fff;white-space:nowrap}
 #paused{position:fixed;top:80px;left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:6px;background:#000a;color:#ffe9a8;font-size:14px;pointer-events:none}
 @media (max-width:700px){.uc{width:50px}#bar{gap:4px;padding:5px}#bar .btn{padding:6px 8px;font-size:13px}#bar small{display:none}#bar .sep{display:none}}
+#mm{position:fixed;top:8px;right:8px;width:180px;height:140px;border:2px solid #2a1a0a;border-radius:4px;box-shadow:0 2px 6px #0008;cursor:pointer;touch-action:none;z-index:5}
+@media (max-width:700px){#mm{width:116px;height:90px;top:50px}}
 #top{position:fixed;top:8px;left:50%;transform:translateX(-50%);padding:6px 16px;border-radius:6px;font:700 15px inherit;white-space:nowrap}
 #top .p{color:#8ec4ff}#top .e{color:#ff8e7e}
 #hint{position:fixed;top:46px;left:50%;transform:translateX(-50%);font-size:12px;color:#f3efe2;text-shadow:0 1px 3px #000;white-space:nowrap;pointer-events:none}
@@ -52,9 +54,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <canvas id="c"></canvas>
 <div id="top" class="wood"><span class="p"><i id="lp">我军</i> <b id="np">0</b></span>　⚔　<span class="e"><i id="le">敌军</i> <b id="ne">0</b></span></div>
 <div id="hint"></div>
+<canvas id="mm"></canvas>
 <div id="deploy">
   <h3>部署 <span class="cnt" id="dcnt"></span></h3>
-  <div id="theme">画风 <button class="btn wood" data-th="sg">三国Q版</button><button class="btn wood" data-th="sg2">三国精细</button><button class="btn wood" data-th="px">三国像素</button><button class="btn wood" data-th="mh">魔幻</button><button class="btn wood" data-th="old">最早版</button><button class="btn wood" data-th="fx">奇幻骑士</button></div>
   <div class="cards" id="cards"></div>
   <div class="tip">点一个兵种，再点下方虚线框里的空地放下。点已经放下的部队可以收回。</div>
   <button class="btn wood" id="auto">自动部署</button>
@@ -70,6 +72,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
   <span class="sep"></span>
   <button class="btn wood" data-cmd="charge">冲锋<small>C</small></button>
   <button class="btn wood" data-cmd="hold">坚守<small>H</small></button>
+  <button class="btn wood" data-cmd="skill" id="skillBtn">技能<small>Q</small></button>
   <button class="btn wood" data-cmd="line" id="lineBtn">排阵<small>右键拖</small></button>
   <span class="sep"></span>
   <button class="btn wood" data-cmd="pause" id="pauseBtn">暂停<small>空格</small></button>
@@ -81,10 +84,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <script src="../assets/pcav8/meta.js"></script>
 <script src="../assets/spara/meta.js"></script>
 <script src="../assets/immortal/meta.js"></script>
-<script src="sprites/meta.js"></script>
-<script src="sprites/full.js"></script>
-<script src="sprites/px_full.js"></script>
-<script src="sprites/fx_full.js"></script>
 <script src="sprites/sgq_full.js"></script>
 <script src="sprites/trees/meta.js"></script>
 <script>
@@ -152,7 +151,7 @@ const THEMES = {
   fx: { side: ['王国骑士', '哥布林'], p: { inf: '长矛兵', arc: '弓手', cav: '重装骑士' }, e: { inf: '长矛兵', arc: '弓手', cav: '哥布林骑士' } },
   mh: { side: ['王国', '兽人'], p: { inf: '王国枪兵', arc: '长弓手', cav: '重甲骑士' }, e: { inf: '兽人斧兵', arc: '投矛手', cav: '狼骑兵' } },
 };
-let TH = new URLSearchParams(location.search).get('theme');
+let TH = 'sg';   // 画风已定：三国Q版
 if (!THEMES[TH]) TH = 'sg';   // 定稿：三国Q版（8方向动画）
 function setTheme(th) {
   TH = th; try { localStorage.setItem('rtsTheme', th); } catch (e) { }
@@ -174,6 +173,32 @@ const T = {
   cav: { nm: '骑兵', ic: '马', d: '绕侧后冲锋；别正面撞枪阵', mor: 90, spr: { p: 'comp8', e: 'pcav8' }, hp: 300, dmg: 12, reach: 8, spd: 150, cd: 0.9, n: 8, cols: 4, gap: 26, r: 12, cav: true },
 };
 let ARMY = { inf: 3, arc: 2, cav: 2 };   // 双方编制一样（奇幻骑士画风只有骑兵）
+
+
+// ===== 武将：每支部队一员，带被动加成 + 一个主动技能 =====
+// dmg 攻击、def 受伤、mor 士气损失、spd 速度、rng 射程、chg 冲锋 的倍率
+const GENS = {
+  p: { inf: [{ nm: '关羽', ps: '武圣：攻击 +30%', dmg: 1.3 }, { nm: '张飞', ps: '万人敌：士气损失 -40%', mor: 0.6, dmg: 1.1 }, { nm: '魏延', ps: '先锋：速度 +15%，攻击 +10%', spd: 1.15, dmg: 1.1 }],
+       arc: [{ nm: '黄忠', ps: '神射：射程 +25%，伤害 +20%', rng: 1.25, dmg: 1.2 }, { nm: '严颜', ps: '老将：受伤 -20%', def: 0.8 }],
+       cav: [{ nm: '赵云', ps: '常胜：冲锋 +40%，速度 +10%', chg: 1.4, spd: 1.1 }, { nm: '马超', ps: '锦马超：冲锋 +20%，冲锋打击士气 +50%', chg: 1.2, fear: 1.5 }] },
+  e: { inf: [{ nm: '典韦', ps: '古之恶来：受伤 -30%', def: 0.7 }, { nm: '许褚', ps: '虎痴：攻击 +30%', dmg: 1.3 }, { nm: '于禁', ps: '严整：士气损失 -40%', mor: 0.6 }],
+       arc: [{ nm: '夏侯渊', ps: '神速：射程 +15%，速度 +20%', rng: 1.15, spd: 1.2 }, { nm: '李典', ps: '持重：受伤 -15%，士气损失 -20%', def: 0.85, mor: 0.8 }],
+       cav: [{ nm: '张辽', ps: '威震逍遥津：冲锋 +40%，速度 +10%', chg: 1.4, spd: 1.1 }, { nm: '夏侯惇', ps: '刚烈：士气损失 -40%，攻击 +15%', mor: 0.6, dmg: 1.15 }] },
+};
+const SKILL = { inf: { nm: '死守', d: '8 秒内受伤减半、不掉士气', T: 8 }, arc: { nm: '齐射', d: '6 秒内射速翻倍多', T: 6 }, cav: { nm: '突击', d: '6 秒内速度 +35%、冲锋 +50%', T: 6 } };
+const SK_CD = 45;
+const gAlive = sq => sq.gen && !sq.gen.dead;
+const skOn = sq => gAlive(sq) && S.t < (sq.skT || 0);
+const gp = (sq, k) => gAlive(sq) ? (sq.gen[k] || 1) : 1;
+const dmgMul = sq => gp(sq, 'dmg'), spdMul = sq => gp(sq, 'spd') * (skOn(sq) && sq.type === 'cav' ? 1.35 : 1), rngMul = sq => gp(sq, 'rng');
+const chgMul = sq => gp(sq, 'chg') * (skOn(sq) && sq.type === 'cav' ? 1.5 : 1), cdMul = sq => skOn(sq) && sq.type === 'arc' ? 0.4 : 1;
+function loseMor(sq, v) { if (skOn(sq) && sq.type === 'inf') return; sq.mor -= v * gp(sq, 'mor'); }
+function useSkill(sq) {
+  if (!gAlive(sq) || sq.rout || S.t < (sq.skCd || 0)) return false;
+  sq.skT = S.t + SKILL[sq.type].T; sq.skCd = S.t + SK_CD;
+  const c = centroid(sq); say(c[0], c[1] - 20, sq.gen.nm + '·' + SKILL[sq.type].nm + '!', sq.team === 'p' ? '#ffe070' : '#ff9a70'); return true;
+}
+function orderSkill() { let n = 0; for (const s of selected()) if (useSkill(s)) n++; ui(); }
 
 // ===== 状态 =====
 let S;
@@ -198,6 +223,11 @@ function makeSquad(team, type, cx, cy, f) {
     const p = slotPos(sq, i);
     const u = { sq, team, type, x: p[0] + rand(-2, 2), y: p[1] + rand(-2, 2), a: f, v: 0, hp: d.hp, max: d.hp, cd: rand(0, d.cd), i, dead: false, fly: 0, wk: 0, anim: 0, r: d.r, flash: 0, rt: 0, tgt: null, stun: 0 };
     sq.units.push(u); S.units.push(u);
+  }
+  const list = GENS[team][type], k = S.squads.filter(o => o.team === team && o.type === type).length;
+  if (list && list[k % list.length]) {
+    sq.gen = { ...list[k % list.length], dead: false };
+    const gu = sq.units[Math.min(d.n - 1, Math.floor(sq.cols / 2))]; gu.gen = true; gu.hp = gu.max = d.hp * 3; sq.gu = gu;
   }
   S.squads.push(sq); return sq;
 }
@@ -228,9 +258,11 @@ function side(att, def) { if (def.sq.rout) return 2; const d = Math.abs(wrap(Mat
 const SIDE_DMG = [1, 1.3, 1.6], SIDE_MOR = [0.12, 0.35, 0.8];   // 拼杀拉长后，单次挨打掉的士气相应减少
 function hit(o, dmg, kx, ky, push) {
   if (o.dead) return;
+  dmg *= gp(o.sq, 'def') * (skOn(o.sq) && o.sq.type === 'inf' ? 0.5 : 1);
   o.hp -= dmg; o.flash = 0.12;
   if (push) { o.x += kx * push; o.y += ky * push; if ((o.stunImm || 0) <= S.t) { o.stun = 0.45; o.stunImm = S.t + 2; } }   // 被撞开会踉跄一下，2 秒内不会再被撞晕
-  if (o.hp <= 0) { o.sq.mor -= 27 / T[o.type].n; o.dead = true; o.fly = 1.4; o.rot = rand(-2, 2); o.vx = kx * 60; o.vy = ky * 60; S.marks.push({ x: o.x, y: o.y, t: 0, k: 'blood' }); }
+  if (o.hp <= 0 && o.gen && gAlive(o.sq)) { o.sq.gen.dead = true; o.sq.mor -= 25; say(o.x, o.y - 20, o.sq.gen.nm + ' 阵亡!', '#ff6050'); }
+  if (o.hp <= 0) { loseMor(o.sq, 27 / T[o.type].n); o.dead = true; o.fly = 1.4; o.rot = rand(-2, 2); o.vx = kx * 60; o.vy = ky * 60; S.marks.push({ x: o.x, y: o.y, t: 0, k: 'blood' }); }
 }
 function updUnit(u, dt) {
   const d = T[u.type], sq = u.sq;
@@ -251,7 +283,7 @@ function updUnit(u, dt) {
   if (u.rt <= 0 || (u.tgt && u.tgt.dead)) {
     u.rt = rand(0.3, 0.6);
     if (sq.mode === 'charge') u.tgt = nearestEnemy(u, 3000, d.cav ? 'arc' : null);   // 骑兵冲锋时优先找弓手
-    else if (d.ranged) u.tgt = nearestEnemy(u, d.rng + 60);
+    else if (d.ranged) u.tgt = nearestEnemy(u, d.rng * rngMul(sq) + 60);
     else if (sq.mode === 'move') u.tgt = nearestEnemy(u, 35);   // 行进中：被贴身攻击会还手
     else {   // 待命：敌人靠近整队一起迎上去（最多追出原位 280）；按了「坚守」就只打进入阵型的敌人
       const c = nearestEnemy(u, sq.stand ? (d.cav ? 70 : 45) : sq.eng ? 230 : d.cav ? 140 : 70), p = slotPos(sq, u.i);
@@ -265,13 +297,13 @@ function updUnit(u, dt) {
     const dist = Math.hypot(t.x - u.x, t.y - u.y);
     if (d.ranged) {
       if (dist > d.rng * 0.92 && sq.mode === 'charge') { gx = t.x; gy = t.y; }
-      else { const p = slotPos(sq, u.i); gx = sq.mode === 'charge' ? u.x : p[0]; gy = sq.mode === 'charge' ? u.y : p[1]; fight = dist <= d.rng + Math.max(0, Hgt(u.x, u.y) - Hgt(t.x, t.y)) * 2; }
+      else { const p = slotPos(sq, u.i); gx = sq.mode === 'charge' ? u.x : p[0]; gy = sq.mode === 'charge' ? u.y : p[1]; fight = dist <= d.rng * rngMul(sq) + Math.max(0, Hgt(u.x, u.y) - Hgt(t.x, t.y)) * 2; }
     } else { gx = t.x; gy = t.y; stopAt = u.r + t.r + d.reach - 2; fight = dist <= u.r + t.r + d.reach; }
   } else { const p = slotPos(sq, u.i); gx = p[0]; gy = p[1]; }
   // 移动：步兵直接走，骑兵有加速度和转向（越快转得越慢）
   const dx = gx - u.x, dy = gy - u.y, dd = Math.hypot(dx, dy);
   if (d.cav) {
-    const forest = inForest(u.x, u.y), want = dd > stopAt + 4 ? d.spd * slopeF(u.x, u.y, Math.cos(u.a), Math.sin(u.a)) * (forest ? 0.4 : 1) * (sq.mode === 'move' && !t ? clamp(dd / 120, 0.25, 1) : 1) : 0;
+    const forest = inForest(u.x, u.y), want = dd > stopAt + 4 ? d.spd * spdMul(sq) * slopeF(u.x, u.y, Math.cos(u.a), Math.sin(u.a)) * (forest ? 0.4 : 1) * (sq.mode === 'move' && !t ? clamp(dd / 120, 0.25, 1) : 1) : 0;
     if (forest && u.v > 50) treesNear(u.x, u.y, 18, tr => hurtTree(tr, u.v * dt * 0.35));   // 骑兵冲进树林会撞坏树
     const ta = Math.atan2(dy, dx), turn = 3.2 * (1 - 0.6 * u.v / d.spd);
     if (dd > 2) u.a += clamp(wrap(ta - u.a), -turn * dt, turn * dt);
@@ -280,16 +312,16 @@ function updUnit(u, dt) {
     u.x += Math.cos(u.a) * u.v * dt; u.y += Math.sin(u.a) * u.v * dt;
     u.anim += u.v * dt * 0.06;
   } else if (dd > stopAt) {
-    const tf = slopeF(u.x, u.y, dx, dy) * (inForest(u.x, u.y) ? 0.6 : 1), sp = Math.min(d.spd * tf, dd / dt * 0.5);
+    const tf = slopeF(u.x, u.y, dx, dy) * (inForest(u.x, u.y) ? 0.6 : 1), sp = Math.min(d.spd * tf * spdMul(sq), dd / dt * 0.5);
     u.x += dx / dd * sp * dt; u.y += dy / dd * sp * dt; u.a = Math.atan2(dy, dx); u.wk += sp * dt * 0.11; u.v = sp;
   } else { u.v = 0; if (t) u.a = Math.atan2(t.y - u.y, t.x - u.x); else u.a = sq.f; }
   // 打
   if (fight && t && u.cd <= 0) {
-    u.cd = d.cd * rand(0.85, 1.15); u.atkT = S.t;
+    u.cd = d.cd * cdMul(sq) * rand(0.85, 1.15); u.atkT = S.t;
     const kx = (t.x - u.x) / (Math.hypot(t.x - u.x, t.y - u.y) || 1), ky = (t.y - u.y) / (Math.hypot(t.x - u.x, t.y - u.y) || 1);
     if (d.ranged) {
       const dist = Math.hypot(t.x - u.x, t.y - u.y);
-      S.arrows.push({ x0: u.x, y0: u.y, x1: t.x + rand(-6, 6), y1: t.y + rand(-6, 6), t: 0, T: dist / 300 + 0.25, h: dist * 0.22 + 20, tgt: t, dmg: d.dmg * hiMul(u, t), team: u.team, h0: Hgt(u.x, u.y), h1: Hgt(t.x, t.y) });
+      S.arrows.push({ x0: u.x, y0: u.y, x1: t.x + rand(-6, 6), y1: t.y + rand(-6, 6), t: 0, T: dist / 300 + 0.25, h: dist * 0.22 + 20, tgt: t, dmg: d.dmg * hiMul(u, t) * dmgMul(sq), team: u.team, h0: Hgt(u.x, u.y), h1: Hgt(t.x, t.y) });
       u.a = Math.atan2(t.y - u.y, t.x - u.x);
     } else {
       const sd = side(u, t), wv = sq.mor < 40 ? 0.85 : 1;   // 动摇的部队打得软
@@ -297,18 +329,18 @@ function updUnit(u, dt) {
       if (d.cav && u.v > d.spd * 0.6 && !inForest(u.x, u.y)) {
         if (t.type === 'inf' && sd === 0 && t.sq.mode !== 'move' && !t.sq.rout) {   // 正面撞上长矛阵：吃大亏，冲锋被顶住
           hit(u, T.inf.dmg * 2.5, -kx, -ky, 0); hit(t, d.dmg * 0.8, kx, ky, 0);
-          u.v = 0; u.stun = 0.6; sq.mor -= 4;
+          u.v = 0; u.stun = 0.6; loseMor(sq, 4);
           if (!sq.braceT || S.t - sq.braceT > 2) { sq.braceT = S.t; say(t.x, t.y, '枪阵!', '#ffd860'); }
         } else {   // 骑兵冲锋撞阵：伤害翻倍并撞开，自己掉速；侧面背后更狠
-          hit(t, d.dmg * 2.6 * SIDE_DMG[sd] * wv * hm, kx, ky, t.type === 'cav' ? 8 : 22); u.v *= 0.55; u.cd = 0.35; u.atkT = S.t;
-          t.sq.mor -= 3 + 3 * sd;
+          hit(t, d.dmg * 2.6 * SIDE_DMG[sd] * wv * hm * dmgMul(sq) * chgMul(sq), kx, ky, t.type === 'cav' ? 8 : 22); u.v *= 0.55; u.cd = 0.35; u.atkT = S.t;
+          loseMor(t.sq, (3 + 3 * sd) * gp(sq, 'fear'));
           if (sd && (!sq.flankT || S.t - sq.flankT > 2)) { sq.flankT = S.t; say(t.x, t.y, sd === 2 ? '背后冲锋!' : '侧翼冲锋!', '#ffb060'); }
           let n = 0; near(t.x, t.y, 24, o => { if (o.team !== u.team && o !== t && n < 2) { n++; hit(o, d.dmg * 0.6, kx, ky, 10); } });
         }
       } else {
-        hit(t, d.dmg * SIDE_DMG[sd] * wv * hm * (u.type === 'inf' && t.type === 'cav' ? 1.5 : 1), kx, ky, 0);
+        hit(t, d.dmg * SIDE_DMG[sd] * wv * hm * dmgMul(sq) * (u.type === 'inf' && t.type === 'cav' ? 1.5 : 1), kx, ky, 0);
         if (Math.random() < 0.3) treesNear(t.x, t.y, 16, tr => hurtTree(tr, 5));   // 旁边砍杀会砍到树
-        t.sq.mor -= SIDE_MOR[sd];
+        loseMor(t.sq, SIDE_MOR[sd]);
       }
     }
   }
@@ -328,7 +360,7 @@ function updSquad(sq, dt) {
   if (sq.mor <= 12) {   // 崩了：溃逃，附近友军跟着动摇
     sq.rout = true; sq.routT = 0; sq.sel = false; sq.mode = 'hold';
     const c = centroid(sq); say(c[0], c[1], '溃逃!', '#ff7060');
-    for (const o of S.squads) if (o !== sq && o.team === sq.team && !o.rout && alive(o).length) { const oc = centroid(o); if (Math.hypot(oc[0] - c[0], oc[1] - c[1]) < 220) o.mor -= 10; }
+    for (const o of S.squads) if (o !== sq && o.team === sq.team && !o.rout && alive(o).length) { const oc = centroid(o); if (Math.hypot(oc[0] - c[0], oc[1] - c[1]) < 220) loseMor(o, 10); }
     return;
   }
   if (sq.mode === 'charge') {   // 冲锋时部队朝向跟着敌人走（决定谁算侧面、背后）
@@ -340,16 +372,39 @@ function updSquad(sq, dt) {
     if (far / a.length < 10) sq.mode = 'hold';
   }
 }
-// 敌军：开局 2 秒后，步兵和骑兵冲锋；弓手往前走到射程再停下来放箭
+// 敌军 AI：步兵列阵压上、到近处再冲；骑兵绕两翼找弓手和侧背；弓手躲在步兵后面，附近有山就占山头；接战时放武将技能
 function enemyAI(dt) {
   if (S.t < 2) return;
+  const P = S.squads.filter(o => o.team === 'p' && alive(o).length && !o.rout); if (!P.length) return;
+  const pc = P.map(centroid), pX = pc.reduce((a, c) => a + c[0], 0) / pc.length, pY = pc.reduce((a, c) => a + c[1], 0) / pc.length;
+  const minX = Math.min(...pc.map(c => c[0])), maxX = Math.max(...pc.map(c => c[0]));
+  const nearestP = c => { let best = null, bd = 1e9; for (let i = 0; i < P.length; i++) { const d = Math.hypot(pc[i][0] - c[0], pc[i][1] - c[1]); if (d < bd) { bd = d; best = P[i]; } } return [best, bd]; };
+  const myInf = S.squads.filter(o => o.team === 'e' && o.type === 'inf' && alive(o).length && !o.rout).map(centroid);
   for (const sq of S.squads) {
     if (sq.team !== 'e' || !alive(sq).length || sq.rout) continue;
-    if (sq.type !== 'arc') { sq.mode = 'charge'; continue; }
-    sq.ait = (sq.ait || 0) - dt; if (sq.ait > 0) continue; sq.ait = 1;
-    const c = centroid(sq); let best = null, bd = 1e9;
-    for (const o of S.squads) { if (o.team !== 'p' || !alive(o).length) continue; const oc = centroid(o), d = Math.hypot(oc[0] - c[0], oc[1] - c[1]); if (d < bd) { bd = d; best = oc; } }
-    if (best && bd > T.arc.rng * 0.9) { const k = (bd - T.arc.rng * 0.8) / bd; sq.tx = c[0] + (best[0] - c[0]) * k; sq.ty = c[1] + (best[1] - c[1]) * k; sq.f = Math.atan2(best[1] - c[1], best[0] - c[0]); sq.mode = 'move'; }
+    if (sq.eng && Math.random() < dt * 0.5) useSkill(sq);   // 接战后找机会放技能
+    sq.ait = (sq.ait || 0) - dt; if (sq.ait > 0) continue; sq.ait = 0.8;
+    const c = centroid(sq), [tgt, bd] = nearestP(c);
+    const go = (x, y) => { sq.tx = clamp(x, 80, FIELD.w - 80); sq.ty = clamp(y, 80, FIELD.h - 80); sq.f = Math.atan2(pY - c[1], pX - c[0]); sq.mode = 'move'; sq.stand = false; };
+    if (sq.type === 'inf') {   // 一起往前压，离敌人 260 以内或者已经接战就冲
+      if (sq.mode === 'charge') continue;
+      if (bd < 260 || sq.eng) { sq.mode = 'charge'; continue; }
+      go(c[0] + (pX - c[0]) * 0.15, c[1] + Math.min(220, (pY - c[1]) * 0.5));
+    } else if (sq.type === 'cav') {   // 绕翼：先跑到敌阵侧面，到位或者被缠上再冲，优先找弓手
+      if (sq.mode === 'charge') continue;
+      if (sq.side === undefined) sq.side = c[0] < FIELD.w / 2 ? -1 : 1;
+      const fx = sq.side < 0 ? minX - 420 : maxX + 420, fy = pY - 40;
+      if (Math.hypot(fx - c[0], fy - c[1]) < 180 || bd < 200 || sq.eng || S.t > 70) { sq.mode = 'charge'; continue; }
+      go(fx, fy);
+    } else {   // 弓手：站在自己步兵后面一点，附近有山头就占山头；被近身就往后撤
+      let mel = false; near(c[0], c[1], 140, o => { if (o.team === 'p' && !T[o.type].ranged) mel = true; });
+      if (mel) { go(c[0] + (c[0] - pX) * 0.2, c[1] - 160); continue; }
+      let ax = c[0], ay = c[1];
+      if (myInf.length) { let bi = myInf[0], bdi = 1e9; for (const m of myInf) { const d = Math.hypot(m[0] - c[0], m[1] - c[1]); if (d < bdi) { bdi = d; bi = m; } } ax = bi[0]; ay = bi[1] - 130; }
+      else if (bd > T.arc.rng * 0.9) { ax = c[0] + (pX - c[0]) * 0.3; ay = c[1] + (pY - c[1]) * 0.3; }
+      for (const [hx, hy, r] of HILLS) if (Math.hypot(hx - ax, hy - ay) < r * 0.9 && Math.hypot(hx - pX, hy - pY) < T.arc.rng * 1.6) { ax = hx; ay = hy; break; }
+      if (Math.hypot(ax - sq.tx, ay - sq.ty) > 60) go(ax, ay);
+    }
   }
 }
 function separate() {   // 互相挤开：同阵营软一点，敌我之间是硬碰撞（顶住阵线）
@@ -385,7 +440,7 @@ function update(dt) {
       ar.done = true;
       let tree = null; if (Math.random() < 0.35) treesNear(ar.x1, ar.y1, 24, tr => { if (!tree) tree = tr; });
       if (tree) { hurtTree(tree, ar.dmg * 1.5); S.marks.push({ x: ar.x1, y: ar.y1, t: 0, k: 'stuck', a: Math.atan2(ar.y1 - ar.y0, ar.x1 - ar.x0) }); }
-      else if (ar.tgt && !ar.tgt.dead && Math.hypot(ar.tgt.x - ar.x1, ar.tgt.y - ar.y1) < 16) { hit(ar.tgt, ar.dmg, 0, 0, 0); ar.tgt.sq.mor -= 0.08; }
+      else if (ar.tgt && !ar.tgt.dead && Math.hypot(ar.tgt.x - ar.x1, ar.tgt.y - ar.y1) < 16) { hit(ar.tgt, ar.dmg, 0, 0, 0); loseMor(ar.tgt.sq, 0.08); }
       else { let hitU = null; near(ar.x1, ar.y1, 12, o => { if (!hitU && o.team !== ar.team && Math.hypot(o.x - ar.x1, o.y - ar.y1) < 10) hitU = o; }); if (hitU) hit(hitU, ar.dmg, 0, 0, 0); else S.marks.push({ x: ar.x1, y: ar.y1, t: 0, k: 'stuck', a: Math.atan2(ar.y1 - ar.y0, ar.x1 - ar.x0) }); }
     }
   }
@@ -478,6 +533,7 @@ function ui() {
   document.getElementById('pauseBtn').classList.toggle('on', !!S.pause);
   document.getElementById('slowBtn').classList.toggle('on', !!S.slow);
   document.getElementById('lineBtn').classList.toggle('on', !!S.drawMode);
+  document.getElementById('skillBtn').classList.toggle('on', S.phase === 'battle' && selected().some(s => gAlive(s) && S.t >= (s.skCd || 0)));
   document.getElementById('paused').hidden = !S.pause || S.phase !== 'battle';
   renderCards();
   document.querySelectorAll('#bar [data-sel]').forEach(b => { const k = b.dataset.sel, ps = S.squads.filter(s => s.team === 'p' && alive(s).length); b.classList.toggle('on', ps.length > 0 && ps.every(s => s.sel === (k === 'all' || s.type === k))); });
@@ -489,12 +545,12 @@ function endGame(win) {
   document.getElementById('end').hidden = false;
 }
 document.getElementById('auto').onclick = autoDeploy;
-document.querySelectorAll('#theme [data-th]').forEach(b => b.onclick = () => setTheme(b.dataset.th));
 document.getElementById('ready').onclick = startBattle;
 document.getElementById('again').onclick = () => { document.getElementById('end').hidden = true; newGame(); };
 document.querySelectorAll('#bar [data-sel]').forEach(b => b.onclick = () => { selectType(b.dataset.sel); ui(); });
 document.querySelector('#bar [data-cmd=charge]').onclick = orderCharge;
 document.querySelector('#bar [data-cmd=hold]').onclick = orderHold;
+document.getElementById('skillBtn').onclick = orderSkill;
 const togglePause = () => { S.pause = !S.pause; ui(); }, toggleSlow = () => { S.slow = !S.slow; ui(); };
 document.getElementById('pauseBtn').onclick = togglePause;
 document.getElementById('slowBtn').onclick = toggleSlow;
@@ -506,12 +562,15 @@ function renderCards() {
   if (el.hidden) return;
   const ps = S.squads.filter(s => s.team === 'p');
   if (el.childElementCount !== ps.length) {
-    el.innerHTML = ps.map((s, i) => `<div class="uc wood" data-i="${i}"><div class="ic"><img src="sprites/${TH}/p_${s.type}_face.png" alt="" style="image-rendering:${TH === 'px' ? 'pixelated' : 'auto'}"></div><div class="nm"></div><div class="hb"><i></i></div><div class="mb"><i></i></div><span class="st" hidden></span></div>`).join('');
+    el.innerHTML = ps.map((s, i) => `<div class="uc wood" data-i="${i}"><div class="ic"><img src="sprites/${TH}/p_${s.type}_face.png" alt="" style="image-rendering:${TH === 'px' ? 'pixelated' : 'auto'}"></div><div class="gn"></div><div class="nm"></div><div class="hb"><i></i></div><div class="mb"><i></i></div><span class="st" hidden></span></div>`).join('');
     el.querySelectorAll('.uc').forEach(c => c.onclick = e => { const s = ps[+c.dataset.i]; if (!alive(s).length || s.rout) return; if (!e.shiftKey) for (const o of S.squads) o.sel = false; s.sel = true; ui(); });
   }
   el.querySelectorAll('.uc').forEach((c, i) => {
     const s = ps[i], a = alive(s), d = T[s.type];
     c.querySelector('.nm').textContent = a.length + '/' + d.n;
+    const gn = c.querySelector('.gn'), rdy = gAlive(s) && S.t >= (s.skCd || 0);
+    gn.textContent = s.gen ? s.gen.nm : ''; gn.className = 'gn' + (!gAlive(s) ? ' dead' : skOn(s) ? ' on' : rdy ? ' rdy' : '');
+    gn.title = s.gen ? `${s.gen.nm}　${s.gen.ps}\n技能「${SKILL[s.type].nm}」：${SKILL[s.type].d}（冷却 ${SK_CD} 秒）` + (gAlive(s) && !rdy ? `\n还要 ${Math.ceil(s.skCd - S.t)} 秒` : '') : '';
     c.querySelector('.hb i').style.width = (a.reduce((t, u) => t + u.hp, 0) / (d.n * d.hp) * 100) + '%';
     c.querySelector('.mb i').style.width = clamp(s.mor / d.mor * 100, 0, 100) + '%';
     c.classList.toggle('sel', s.sel); c.classList.toggle('rout', s.rout || !a.length); c.classList.toggle('waver', !s.rout && s.mor < 40);
@@ -531,6 +590,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyV' && S.phase === 'battle') toggleSlow();
   if (e.code === 'KeyC') orderCharge();
   if (e.code === 'KeyH') orderHold();
+  if (e.code === 'KeyQ' && S.phase === 'battle') orderSkill();
 });
 addEventListener('keyup', e => keys[e.code] = false);
 cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -679,6 +739,12 @@ function drawUnit(u) {
   // 脚下：阵营色圈（选中时金色）
   if (!u.dead) {
     ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], u.r * 1.2 * z, u.r * 0.55 * z, 0, 0, TAU); ctx.fill();
+    if (u.gen) {   // 武将：脚下金色光圈（放技能时更亮更大）
+      const on = skOn(u.sq), k = 1 + 0.12 * Math.sin(S.t * 5) + (on ? 0.35 : 0), rx = u.r * 2 * k * z, ry = rx * 0.45;
+      const g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], rx); g.addColorStop(0, on ? 'rgba(255,230,120,.55)' : 'rgba(255,220,100,.35)'); g.addColorStop(1, 'rgba(255,200,60,0)');
+      ctx.save(); ctx.translate(p[0], p[1]); ctx.scale(1, ry / rx); ctx.translate(-p[0], -p[1]); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], rx, 0, TAU); ctx.fill(); ctx.restore();
+      ctx.strokeStyle = on ? '#fff2a0' : '#ffd24a'; ctx.lineWidth = Math.max(1.5, 2 * z); ctx.beginPath(); ctx.ellipse(p[0], p[1], rx * 0.75, ry * 0.75, 0, 0, TAU); ctx.stroke();
+    }
     ctx.strokeStyle = u.sq.sel ? '#ffd860' : u.team === 'p' ? 'rgba(90,170,255,.9)' : 'rgba(255,90,80,.85)'; ctx.lineWidth = Math.max(1, 1.6 * z);
     ctx.beginPath(); ctx.ellipse(p[0], p[1], u.r * 1.15 * z, u.r * 0.5 * z, 0, 0, TAU); ctx.stroke();
   }
@@ -757,7 +823,7 @@ function drawBanners() {   // 每支部队头上一面旗：兵种 + 剩余人�
     ctx.fillStyle = col; ctx.fillRect(p[0] - 10 * k, y - 10 * k, 24 * k, 16 * k);
     if (s.sel) { ctx.strokeStyle = '#ffd860'; ctx.lineWidth = 2; ctx.strokeRect(p[0] - 10 * k, y - 10 * k, 24 * k, 16 * k); }
     ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(11 * k)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(T[s.type].ic, p[0] + 2 * k, y - 2 * k);
+    ctx.fillText(gAlive(s) ? s.gen.nm[0] : T[s.type].ic, p[0] + 2 * k, y - 2 * k);
     ctx.font = `bold ${Math.round(10 * k)}px sans-serif`; ctx.fillStyle = '#f3efe2'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
     const txt = a.length + (s.rout ? ' 溃逃' : s.mor < 40 && S.phase === 'battle' ? ' 动摇' : s.team === 'p' && S.phase === 'battle' ? (s.mode === 'charge' ? ' 冲锋' : s.mode === 'move' ? ' 行进' : '') : '');
     ctx.strokeText(txt, p[0] + 2 * k, y + 14 * k); ctx.fillText(txt, p[0] + 2 * k, y + 14 * k);
@@ -790,8 +856,31 @@ function render() {
   drawHills();
   const list = S.units.filter(u => !u.dead || u.fly > 0).concat(TREES, PROPS).sort((a, b) => a.y - b.y);
   for (const o of list) if (o.prop) drawProp(o); else if (o.kind !== undefined) drawTree(o); else drawUnit(o);
-  drawArrows(); drawBanners(); drawTexts(); drawLine(); drawBox();
+  drawArrows(); drawBanners(); drawTexts(); drawLine(); drawBox(); drawMinimap();
 }
+
+
+// ===== 小地图：点或拖动跳转镜头 =====
+const mm = document.getElementById('mm'), mctx = mm.getContext('2d');
+function drawMinimap() {
+  const w = mm.clientWidth, h = mm.clientHeight; if (mm.width !== w * DPR) { mm.width = w * DPR; mm.height = h * DPR; }
+  const k = w / FIELD.w, ky = h / FIELD.h; mctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  mctx.fillStyle = '#4f8a3a'; mctx.fillRect(0, 0, w, h);
+  for (const [hx, hy, r] of HILLS) { mctx.fillStyle = 'rgba(255,245,190,.22)'; mctx.beginPath(); mctx.ellipse(hx * k, hy * ky, r * k, r * ky, 0, 0, TAU); mctx.fill(); }
+  mctx.fillStyle = '#1f4a22'; for (const t of TREES) if (t.st === 'ok') mctx.fillRect(t.x * k - 1, t.y * ky - 1, 2, 2);
+  if (S.phase === 'deploy') { const z = ZONE.p; mctx.strokeStyle = 'rgba(160,255,160,.8)'; mctx.strokeRect(z.x0 * k, z.y0 * ky, (z.x1 - z.x0) * k, (z.y1 - z.y0) * ky); }
+  for (const sq of S.squads) {
+    const a = alive(sq); if (!a.length) continue; const c = centroid(sq);
+    mctx.fillStyle = sq.rout ? '#999' : sq.team === 'p' ? '#5aa0ff' : '#ff4a3a'; mctx.fillRect(c[0] * k - 3, c[1] * ky - 3, 6, 6);
+    if (sq.sel) { mctx.strokeStyle = '#ffd860'; mctx.lineWidth = 1.5; mctx.strokeRect(c[0] * k - 4, c[1] * ky - 4, 8, 8); }
+  }
+  const [x0, y0] = toWorld(0, 0), [x1, y1] = toWorld(W, H);   // 当前镜头范围
+  mctx.strokeStyle = '#fff'; mctx.lineWidth = 1; mctx.strokeRect(x0 * k, y0 * ky, (x1 - x0) * k, (y1 - y0) * ky);
+}
+function mmJump(e) { const r = mm.getBoundingClientRect(); cam.x = clamp((e.clientX - r.left) / r.width * FIELD.w, 0, FIELD.w); cam.y = clamp((e.clientY - r.top) / r.height * FIELD.h, 0, FIELD.h); }
+mm.addEventListener('pointerdown', e => { e.stopPropagation(); mm.setPointerCapture(e.pointerId); mm._d = true; mmJump(e); });
+mm.addEventListener('pointermove', e => { if (mm._d) mmJump(e); });
+mm.addEventListener('pointerup', () => mm._d = false);
 
 // ===== 主循环 =====
 let last = performance.now();
