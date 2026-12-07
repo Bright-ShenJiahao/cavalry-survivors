@@ -54,7 +54,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <div id="hint"></div>
 <div id="deploy">
   <h3>部署 <span class="cnt" id="dcnt"></span></h3>
-  <div id="theme">画风 <button class="btn wood" data-th="sg">三国Q版</button><button class="btn wood" data-th="sg2">三国精细</button><button class="btn wood" data-th="px">三国像素</button><button class="btn wood" data-th="mh">魔幻</button><button class="btn wood" data-th="old">最早版</button></div>
+  <div id="theme">画风 <button class="btn wood" data-th="sg">三国Q版</button><button class="btn wood" data-th="sg2">三国精细</button><button class="btn wood" data-th="px">三国像素</button><button class="btn wood" data-th="mh">魔幻</button><button class="btn wood" data-th="old">最早版</button><button class="btn wood" data-th="fx">奇幻骑士</button></div>
   <div class="cards" id="cards"></div>
   <div class="tip">点一个兵种，再点下方虚线框里的空地放下。点已经放下的部队可以收回。</div>
   <button class="btn wood" id="auto">自动部署</button>
@@ -84,6 +84,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <script src="sprites/meta.js"></script>
 <script src="sprites/full.js"></script>
 <script src="sprites/px_full.js"></script>
+<script src="sprites/fx_full.js"></script>
 <script>
 'use strict';
 // ===== 基础 =====
@@ -118,18 +119,18 @@ const THEMES = {
   sg2: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
   px: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
   old: { side: ['我军', '敌军'], p: { inf: '长矛兵', arc: '弓手', cav: '骑兵' }, e: { inf: '长矛兵', arc: '弓手', cav: '骑兵' } },
+  fx: { side: ['王国骑士', '哥布林'], p: { inf: '长矛兵', arc: '弓手', cav: '重装骑士' }, e: { inf: '长矛兵', arc: '弓手', cav: '哥布林骑士' } },
   mh: { side: ['王国', '兽人'], p: { inf: '王国枪兵', arc: '长弓手', cav: '重甲骑士' }, e: { inf: '兽人斧兵', arc: '投矛手', cav: '狼骑兵' } },
 };
 let TH = new URLSearchParams(location.search).get('theme');
-if (!THEMES[TH]) { try { TH = localStorage.getItem('rtsTheme'); } catch (e) { } }
-if (!THEMES[TH]) TH = 'sg';
+if (!THEMES[TH]) TH = 'fx';   // 默认：奇幻骑士（重装骑士 vs 哥布林骑士）
 function setTheme(th) {
   TH = th; try { localStorage.setItem('rtsTheme', th); } catch (e) { }
   for (const k in THEMES[th].p) T[k].nm = THEMES[th].p[k];
   document.getElementById('lp').textContent = THEMES[th].side[0]; document.getElementById('le').textContent = THEMES[th].side[1];
   document.querySelectorAll('#theme [data-th]').forEach(b => b.classList.toggle('on', b.dataset.th === th));
   const cb = document.getElementById('cardsBar'); if (cb) cb.innerHTML = '';
-  if (S && S.phase === 'deploy') renderDeploy();
+  if (S && S.phase === 'deploy') newGame();
 }
 const GRASS = new Image(); GRASS.src = '../assets/ground/grass.jpg';
 const GRASS_G = new Image(); GRASS_G.src = 'sprites/grass_green.jpg';   // 三国用鲜绿草地
@@ -142,17 +143,21 @@ const T = {
   arc: { nm: '弓手', ic: '弓', d: '站在后面放箭；被近身就慌', mor: 75, spr: 'spara', sc: 1, hp: 40, dmg: 7, rng: 240, spd: 52, cd: 1.8, n: 12, cols: 6, gap: 14, r: 7, ranged: true },
   cav: { nm: '骑兵', ic: '马', d: '绕侧后冲锋；别正面撞枪阵', mor: 90, spr: { p: 'comp8', e: 'pcav8' }, hp: 120, dmg: 12, reach: 8, spd: 150, cd: 0.9, n: 8, cols: 4, gap: 26, r: 12, cav: true },
 };
-const ARMY = { inf: 3, arc: 2, cav: 2 };   // 双方编制一样
+let ARMY = { inf: 3, arc: 2, cav: 2 };   // 双方编制一样（奇幻骑士画风只有骑兵）
 
 // ===== 状态 =====
 let S;
 function newGame() {
+  ARMY = TH === 'fx' ? { cav: 4 } : { inf: 3, arc: 2, cav: 2 };
   S = { phase: 'deploy', t: 0, squads: [], units: [], arrows: [], marks: [], texts: [], pool: { ...ARMY }, pick: null, over: false, pause: false, slow: false, drawMode: false };
   // 敌军预先摆好：前排近战，后排弓手，两翼骑兵
   const e = (type, x, y) => makeSquad('e', type, x, y, Math.PI / 2);
-  e('inf', 620, 400); e('inf', 900, 400); e('inf', 1180, 400);
-  e('arc', 760, 290); e('arc', 1040, 290);
-  e('cav', 380, 330); e('cav', 1420, 330);
+  if (TH === 'fx') { for (const x of [450, 750, 1050, 1350]) e('cav', x, 360); }
+  else {
+    e('inf', 620, 400); e('inf', 900, 400); e('inf', 1180, 400);
+    e('arc', 760, 290); e('arc', 1040, 290);
+    e('cav', 380, 330); e('cav', 1420, 330);
+  }
   fitCam(); renderDeploy(); ui();
 }
 let SID = 0;
@@ -396,7 +401,7 @@ function placeSquad(type, x, y) {
   renderDeploy();
 }
 function autoDeploy() {   // 前排近战，后排弓手，两翼骑兵
-  const spots = { inf: [[620, 1040], [900, 1040], [1180, 1040]], arc: [[760, 1160], [1040, 1160]], cav: [[380, 1100], [1420, 1100]] };
+  const spots = { inf: [[620, 1040], [900, 1040], [1180, 1040]], arc: [[760, 1160], [1040, 1160]], cav: TH === 'fx' ? [[450, 1080], [750, 1080], [1050, 1080], [1350, 1080]] : [[380, 1100], [1420, 1100]] };
   for (const k of Object.keys(S.pool)) {
     for (const p of spots[k]) {
       if (!S.pool[k]) break;
@@ -415,7 +420,7 @@ function startBattle() {
 }
 function renderDeploy() {
   const el = document.getElementById('cards');
-  el.innerHTML = Object.keys(T).map(k => `<button class="btn wood card ${S.pool[k] ? '' : 'empty'} ${S.pick === k ? 'on' : ''}" data-k="${k}"><img src="sprites/${TH}/p_${k}_face.png" alt="" style="image-rendering:${TH === 'px' ? 'pixelated' : 'auto'}"><b>${T[k].nm}</b><span class="n">×${S.pool[k]}</span><span class="d">${T[k].d} · 每队 ${T[k].n} 人</span></button>`).join('');
+  el.innerHTML = Object.keys(ARMY).map(k => `<button class="btn wood card ${S.pool[k] ? '' : 'empty'} ${S.pick === k ? 'on' : ''}" data-k="${k}"><img src="sprites/${TH}/p_${k}_face.png" alt="" style="image-rendering:${TH === 'px' ? 'pixelated' : 'auto'}"><b>${T[k].nm}</b><span class="n">×${S.pool[k]}</span><span class="d">${T[k].d} · 每队 ${T[k].n} 人</span></button>`).join('');
   el.querySelectorAll('.card').forEach(b => b.onclick = () => { if (S.pool[b.dataset.k]) { S.pick = b.dataset.k; renderDeploy(); } });
   const left = Object.values(S.pool).reduce((a, b) => a + b, 0), tot = Object.values(ARMY).reduce((a, b) => a + b, 0);
   document.getElementById('dcnt').textContent = `已部署 ${tot - left}/${tot}`;
@@ -549,7 +554,7 @@ let pat = null, patD = null, patTh = null;
 function drawGround() {
   ctx.save();
   ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z * SQ, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z * SQ));
-  const G = TH === 'mh' || TH === 'old' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patTh = TH; }
+  const G = TH === 'mh' || TH === 'old' || TH === 'fx' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patTh = TH; }
   if (!pat && ready(G)) pat = ctx.createPattern(G, 'repeat');
   if (!patD && ready(DIRT)) patD = ctx.createPattern(DIRT, 'repeat');
   ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
