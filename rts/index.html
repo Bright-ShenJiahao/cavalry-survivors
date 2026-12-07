@@ -54,7 +54,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <div id="hint"></div>
 <div id="deploy">
   <h3>部署 <span class="cnt" id="dcnt"></span></h3>
-  <div id="theme">画风 <button class="btn wood" data-th="sg">三国Q版</button><button class="btn wood" data-th="sg2">三国精细</button><button class="btn wood" data-th="mh">魔幻</button></div>
+  <div id="theme">画风 <button class="btn wood" data-th="sg">三国Q版</button><button class="btn wood" data-th="sg2">三国精细</button><button class="btn wood" data-th="px">三国像素</button><button class="btn wood" data-th="mh">魔幻</button></div>
   <div class="cards" id="cards"></div>
   <div class="tip">点一个兵种，再点下方虚线框里的空地放下。点已经放下的部队可以收回。</div>
   <button class="btn wood" id="auto">自动部署</button>
@@ -83,6 +83,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <script src="../assets/immortal/meta.js"></script>
 <script src="sprites/meta.js"></script>
 <script src="sprites/full.js"></script>
+<script src="sprites/px_full.js"></script>
 <script>
 'use strict';
 // ===== 基础 =====
@@ -115,6 +116,7 @@ for (const k in (window.FULL || {})) for (const nm in FULL[k].f) { const im = ne
 const THEMES = {
   sg: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
   sg2: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
+  px: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
   mh: { side: ['王国', '兽人'], p: { inf: '王国枪兵', arc: '长弓手', cav: '重甲骑士' }, e: { inf: '兽人斧兵', arc: '投矛手', cav: '狼骑兵' } },
 };
 let TH = new URLSearchParams(location.search).get('theme');
@@ -412,7 +414,7 @@ function startBattle() {
 }
 function renderDeploy() {
   const el = document.getElementById('cards');
-  el.innerHTML = Object.keys(T).map(k => `<button class="btn wood card ${S.pool[k] ? '' : 'empty'} ${S.pick === k ? 'on' : ''}" data-k="${k}"><img src="sprites/${TH}/p_${k}_face.png" alt=""><b>${T[k].nm}</b><span class="n">×${S.pool[k]}</span><span class="d">${T[k].d} · 每队 ${T[k].n} 人</span></button>`).join('');
+  el.innerHTML = Object.keys(T).map(k => `<button class="btn wood card ${S.pool[k] ? '' : 'empty'} ${S.pick === k ? 'on' : ''}" data-k="${k}"><img src="sprites/${TH}/p_${k}_face.png" alt="" style="image-rendering:${TH === 'px' ? 'pixelated' : 'auto'}"><b>${T[k].nm}</b><span class="n">×${S.pool[k]}</span><span class="d">${T[k].d} · 每队 ${T[k].n} 人</span></button>`).join('');
   el.querySelectorAll('.card').forEach(b => b.onclick = () => { if (S.pool[b.dataset.k]) { S.pick = b.dataset.k; renderDeploy(); } });
   const left = Object.values(S.pool).reduce((a, b) => a + b, 0), tot = Object.values(ARMY).reduce((a, b) => a + b, 0);
   document.getElementById('dcnt').textContent = `已部署 ${tot - left}/${tot}`;
@@ -456,7 +458,7 @@ function renderCards() {
   if (el.hidden) return;
   const ps = S.squads.filter(s => s.team === 'p');
   if (el.childElementCount !== ps.length) {
-    el.innerHTML = ps.map((s, i) => `<div class="uc wood" data-i="${i}"><div class="ic"><img src="sprites/${TH}/p_${s.type}_face.png" alt=""></div><div class="nm"></div><div class="hb"><i></i></div><div class="mb"><i></i></div><span class="st" hidden></span></div>`).join('');
+    el.innerHTML = ps.map((s, i) => `<div class="uc wood" data-i="${i}"><div class="ic"><img src="sprites/${TH}/p_${s.type}_face.png" alt="" style="image-rendering:${TH === 'px' ? 'pixelated' : 'auto'}"></div><div class="nm"></div><div class="hb"><i></i></div><div class="mb"><i></i></div><span class="st" hidden></span></div>`).join('');
     el.querySelectorAll('.uc').forEach(c => c.onclick = e => { const s = ps[+c.dataset.i]; if (!alive(s).length || s.rout) return; if (!e.shiftKey) for (const o of S.squads) o.sel = false; s.sel = true; ui(); });
   }
   el.querySelectorAll('.uc').forEach((c, i) => {
@@ -546,7 +548,7 @@ let pat = null, patD = null, patTh = null;
 function drawGround() {
   ctx.save();
   ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z * SQ, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z * SQ));
-  const G = TH.startsWith('sg') ? GRASS_G : GRASS; if (patTh !== TH) { pat = null; patTh = TH; }
+  const G = TH === 'mh' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patTh = TH; }
   if (!pat && ready(G)) pat = ctx.createPattern(G, 'repeat');
   if (!patD && ready(DIRT)) patD = ctx.createPattern(DIRT, 'repeat');
   ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
@@ -597,13 +599,14 @@ function drawUnit(u) {
     let nm, flip = Math.cos(u.a) < 0 ? -1 : 1;
     if (u.dead) nm = 'd' + Math.min(2, Math.floor((1.4 - u.fly) / 0.18));
     else {
-      const [dn, fl] = sect(u.a), ta = S.t - (u.atkT ?? -9); flip = fl;
+      let [dn, fl] = sect(u.a); const ta = S.t - (u.atkT ?? -9); flip = fl;
+      if (fu.dirs.length === 1) { dn = fu.dirs[0]; flip = Math.cos(u.a) < 0 ? -1 : 1; }
       const fi = ta < 0.33 ? fu.n - 3 + Math.min(2, Math.floor(ta / 0.11)) : u.v > 15 ? 2 + Math.floor(d.cav ? u.anim : u.wk) % (fu.n - 5) : Math.floor(S.t * 1.6 + u.i) % 2;
       nm = dn + fi;
     }
     const im = IMG['fu' + fk + nm], F = fu.f[nm];
     if (ready(im) && F) {
-      ctx.save(); ctx.translate(p[0], p[1]); if (flip < 0) ctx.scale(-1, 1); if (u.flash > 0) ctx.globalAlpha = alpha * 0.5;
+      ctx.save(); if (fu.px) ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(p[0]), Math.round(p[1])); if (flip < 0) ctx.scale(-1, 1); if (u.flash > 0) ctx.globalAlpha = alpha * 0.5;
       ctx.drawImage(im, -F[2] * z, -F[1] * z, F[0] * z, F[1] * z); ctx.restore();
     }
     ctx.globalAlpha = 1; return;
