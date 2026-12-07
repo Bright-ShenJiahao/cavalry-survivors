@@ -25,7 +25,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 #cardsBar{position:fixed;left:0;right:0;margin:0 auto;width:fit-content;bottom:72px;display:flex;gap:5px;max-width:96vw;overflow-x:auto;padding:4px}
 #cardsBar[hidden],#paused[hidden]{display:none}
 .uc{flex:0 0 auto;width:62px;padding:5px 4px 4px;border-radius:5px;cursor:pointer;text-align:center;font:600 12px inherit;color:#f6e6c4;position:relative}
-.uc .ic{font-size:18px;line-height:20px}.uc .nm{font-size:11px}
+.uc .ic{font-size:18px;line-height:20px;height:30px}.uc .ic img{width:30px;height:30px;border-radius:3px;background:#0004}
+.card img{width:40px;height:40px;float:left;margin:0 8px 0 0;border-radius:4px;background:#0004}
+#theme{display:flex;gap:6px;align-items:center;font-size:13px;color:#d8c8a8}#theme .btn{padding:4px 12px;font-size:13px}.uc .nm{font-size:11px}
 .uc .hb,.uc .mb{height:4px;margin-top:3px;border-radius:2px;background:#0007;overflow:hidden}.uc .hb i,.uc .mb i{display:block;height:100%}
 .uc .hb i{background:#7cd36a}.uc .mb i{background:#6ab0ff}
 .uc.sel{outline:2px solid #ffd860;outline-offset:-2px}.uc.waver .mb i{background:#ffb040}.uc.rout{opacity:.55}.uc.rout .mb i{background:#ff5040}
@@ -48,10 +50,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="top" class="wood"><span class="p">我军 <b id="np">0</b></span>　⚔　<span class="e">敌军 <b id="ne">0</b></span></div>
+<div id="top" class="wood"><span class="p"><i id="lp">我军</i> <b id="np">0</b></span>　⚔　<span class="e"><i id="le">敌军</i> <b id="ne">0</b></span></div>
 <div id="hint"></div>
 <div id="deploy">
   <h3>部署 <span class="cnt" id="dcnt"></span></h3>
+  <div id="theme">画风 <button class="btn wood" data-th="sg">三国</button><button class="btn wood" data-th="mh">魔幻</button></div>
   <div class="cards" id="cards"></div>
   <div class="tip">点一个兵种，再点下方虚线框里的空地放下。点已经放下的部队可以收回。</div>
   <button class="btn wood" id="auto">自动部署</button>
@@ -78,6 +81,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <script src="../assets/pcav8/meta.js"></script>
 <script src="../assets/spara/meta.js"></script>
 <script src="../assets/immortal/meta.js"></script>
+<script src="sprites/meta.js"></script>
 <script>
 'use strict';
 // ===== 基础 =====
@@ -102,6 +106,23 @@ for (const nm of Object.keys(window.COMBO || {})) for (const d of COMBO[nm].dirs
 for (const nm of Object.keys(window.FOOT || {})) {
   for (const d of FOOT[nm].dirs) for (let i = 0; i < 6; i++) { const im = new Image(); im.src = `../assets/${nm}/${d}${i}.png`; IMG[nm + d + i] = im; }
   const im = new Image(); im.src = `../assets/${nm}/fly.png`; IMG[nm + 'fly'] = im;
+}
+// 换皮：三国 / 魔幻（单方向立绘，往左走就镜像）
+for (const th in (window.SKIN || {})) for (const k in SKIN[th]) for (const ps of ['idle', 'walk', 'atk']) { const im = new Image(); im.src = `sprites/${th}/${k}_${ps}.png`; IMG['sk' + th + k + ps] = im; }
+const THEMES = {
+  sg: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
+  mh: { side: ['王国', '兽人'], p: { inf: '王国枪兵', arc: '长弓手', cav: '重甲骑士' }, e: { inf: '兽人斧兵', arc: '投矛手', cav: '狼骑兵' } },
+};
+let TH = new URLSearchParams(location.search).get('theme');
+if (!THEMES[TH]) { try { TH = localStorage.getItem('rtsTheme'); } catch (e) { } }
+if (!THEMES[TH]) TH = 'sg';
+function setTheme(th) {
+  TH = th; try { localStorage.setItem('rtsTheme', th); } catch (e) { }
+  for (const k in THEMES[th].p) T[k].nm = THEMES[th].p[k];
+  document.getElementById('lp').textContent = THEMES[th].side[0]; document.getElementById('le').textContent = THEMES[th].side[1];
+  document.querySelectorAll('#theme [data-th]').forEach(b => b.classList.toggle('on', b.dataset.th === th));
+  const cb = document.getElementById('cardsBar'); if (cb) cb.innerHTML = '';
+  if (S && S.phase === 'deploy') renderDeploy();
 }
 const GRASS = new Image(); GRASS.src = '../assets/ground/grass.jpg';
 const DIRT = new Image(); DIRT.src = '../assets/ground/dirt.jpg';
@@ -215,7 +236,7 @@ function updUnit(u, dt) {
   } else { u.v = 0; if (t) u.a = Math.atan2(t.y - u.y, t.x - u.x); else u.a = sq.f; }
   // 打
   if (fight && t && u.cd <= 0) {
-    u.cd = d.cd * rand(0.85, 1.15);
+    u.cd = d.cd * rand(0.85, 1.15); u.atkT = S.t;
     const kx = (t.x - u.x) / (Math.hypot(t.x - u.x, t.y - u.y) || 1), ky = (t.y - u.y) / (Math.hypot(t.x - u.x, t.y - u.y) || 1);
     if (d.ranged) {
       const dist = Math.hypot(t.x - u.x, t.y - u.y);
@@ -229,7 +250,7 @@ function updUnit(u, dt) {
           u.v = 0; u.stun = 0.6; sq.mor -= 4;
           if (!sq.braceT || S.t - sq.braceT > 2) { sq.braceT = S.t; say(t.x, t.y, '枪阵!', '#ffd860'); }
         } else {   // 骑兵冲锋撞阵：伤害翻倍并撞开，自己掉速；侧面背后更狠
-          hit(t, d.dmg * 2.6 * SIDE_DMG[sd] * wv, kx, ky, t.type === 'cav' ? 8 : 22); u.v *= 0.55; u.cd = 0.35;
+          hit(t, d.dmg * 2.6 * SIDE_DMG[sd] * wv, kx, ky, t.type === 'cav' ? 8 : 22); u.v *= 0.55; u.cd = 0.35; u.atkT = S.t;
           t.sq.mor -= 3 + 3 * sd;
           if (sd && (!sq.flankT || S.t - sq.flankT > 2)) { sq.flankT = S.t; say(t.x, t.y, sd === 2 ? '背后冲锋!' : '侧翼冲锋!', '#ffb060'); }
           let n = 0; near(t.x, t.y, 24, o => { if (o.team !== u.team && o !== t && n < 2) { n++; hit(o, d.dmg * 0.6, kx, ky, 10); } });
@@ -386,7 +407,7 @@ function startBattle() {
 }
 function renderDeploy() {
   const el = document.getElementById('cards');
-  el.innerHTML = Object.keys(T).map(k => `<button class="btn wood card ${S.pool[k] ? '' : 'empty'} ${S.pick === k ? 'on' : ''}" data-k="${k}"><b>${T[k].nm}</b><span class="n">×${S.pool[k]}</span><span class="d">${T[k].d} · 每队 ${T[k].n} 人</span></button>`).join('');
+  el.innerHTML = Object.keys(T).map(k => `<button class="btn wood card ${S.pool[k] ? '' : 'empty'} ${S.pick === k ? 'on' : ''}" data-k="${k}"><img src="sprites/${TH}/p_${k}_face.png" alt=""><b>${T[k].nm}</b><span class="n">×${S.pool[k]}</span><span class="d">${T[k].d} · 每队 ${T[k].n} 人</span></button>`).join('');
   el.querySelectorAll('.card').forEach(b => b.onclick = () => { if (S.pool[b.dataset.k]) { S.pick = b.dataset.k; renderDeploy(); } });
   const left = Object.values(S.pool).reduce((a, b) => a + b, 0), tot = Object.values(ARMY).reduce((a, b) => a + b, 0);
   document.getElementById('dcnt').textContent = `已部署 ${tot - left}/${tot}`;
@@ -409,10 +430,11 @@ function ui() {
 function endGame(win) {
   document.getElementById('endT').textContent = win ? '胜利！' : '战败';
   const cnt = (tm, f) => S.units.filter(u => u.team === tm && f(u)).length;
-  document.getElementById('endP').innerHTML = `我军：剩余 ${cnt('p', u => !u.dead)}　阵亡 ${cnt('p', u => u.dead && !u.fled)}　逃散 ${cnt('p', u => u.fled)}<br>敌军：剩余 ${cnt('e', u => !u.dead)}　阵亡 ${cnt('e', u => u.dead && !u.fled)}　逃散 ${cnt('e', u => u.fled)}<br>用时 ${Math.round(S.t)} 秒`;
+  document.getElementById('endP').innerHTML = `${THEMES[TH].side[0]}：剩余 ${cnt('p', u => !u.dead)}　阵亡 ${cnt('p', u => u.dead && !u.fled)}　逃散 ${cnt('p', u => u.fled)}<br>${THEMES[TH].side[1]}：剩余 ${cnt('e', u => !u.dead)}　阵亡 ${cnt('e', u => u.dead && !u.fled)}　逃散 ${cnt('e', u => u.fled)}<br>用时 ${Math.round(S.t)} 秒`;
   document.getElementById('end').hidden = false;
 }
 document.getElementById('auto').onclick = autoDeploy;
+document.querySelectorAll('#theme [data-th]').forEach(b => b.onclick = () => setTheme(b.dataset.th));
 document.getElementById('ready').onclick = startBattle;
 document.getElementById('again').onclick = () => { document.getElementById('end').hidden = true; newGame(); };
 document.querySelectorAll('#bar [data-sel]').forEach(b => b.onclick = () => { selectType(b.dataset.sel); ui(); });
@@ -429,7 +451,7 @@ function renderCards() {
   if (el.hidden) return;
   const ps = S.squads.filter(s => s.team === 'p');
   if (el.childElementCount !== ps.length) {
-    el.innerHTML = ps.map((s, i) => `<div class="uc wood" data-i="${i}"><div class="ic">${T[s.type].ic}</div><div class="nm"></div><div class="hb"><i></i></div><div class="mb"><i></i></div><span class="st" hidden></span></div>`).join('');
+    el.innerHTML = ps.map((s, i) => `<div class="uc wood" data-i="${i}"><div class="ic"><img src="sprites/${TH}/p_${s.type}_face.png" alt=""></div><div class="nm"></div><div class="hb"><i></i></div><div class="mb"><i></i></div><span class="st" hidden></span></div>`).join('');
     el.querySelectorAll('.uc').forEach(c => c.onclick = e => { const s = ps[+c.dataset.i]; if (!alive(s).length || s.rout) return; if (!e.shiftKey) for (const o of S.squads) o.sel = false; s.sel = true; ui(); });
   }
   el.querySelectorAll('.uc').forEach((c, i) => {
@@ -564,6 +586,19 @@ function drawUnit(u) {
     ctx.strokeStyle = u.sq.sel ? '#ffd860' : u.team === 'p' ? 'rgba(90,170,255,.9)' : 'rgba(255,90,80,.85)'; ctx.lineWidth = Math.max(1, 1.6 * z);
     ctx.beginPath(); ctx.ellipse(p[0], p[1], u.r * 1.15 * z, u.r * 0.5 * z, 0, 0, TAU); ctx.stroke();
   }
+  const sk = window.SKIN && SKIN[TH] && SKIN[TH][u.team + '_' + u.type];
+  if (sk) {
+    let ps = 'idle';
+    if (!u.dead) { if (S.t - (u.atkT ?? -9) < 0.28) ps = 'atk'; else if (u.v > 6) ps = Math.floor(S.t * (d.cav ? 7 : 5) + u.i) % 2 ? 'walk' : 'idle'; }
+    const im = IMG['sk' + TH + u.team + '_' + u.type + ps], [w, h, ax] = sk[ps];
+    if (ready(im)) {
+      ctx.save(); ctx.translate(p[0], p[1]); if (Math.cos(u.a) < 0) ctx.scale(-1, 1);
+      if (u.dead) ctx.rotate((u.rot || 1) * (1 - u.fly / 1.4) * 0.7);
+      if (u.flash > 0) ctx.globalAlpha = alpha * 0.5;
+      ctx.drawImage(im, -ax * z, -h * z, w * z, h * z); ctx.restore();
+    }
+    ctx.globalAlpha = 1; return;
+  }
   if (d.cav) {
     const nm = d.spr[u.team], C = window.COMBO && COMBO[nm], [dn, flip] = sect(u.a), di = C ? C.dirs.indexOf(dn) : -1;
     const fi = u.v < 15 ? Math.floor(S.t * 1.6 + u.i) % 2 : 2 + Math.floor(u.anim) % 6, im = IMG[nm + dn + fi], F = C && C.frames[di] && C.frames[di][fi];
@@ -596,7 +631,7 @@ function drawArrows() {
     const k = a.t / a.T, x = a.x0 + (a.x1 - a.x0) * k, y = a.y0 + (a.y1 - a.y0) * k, h = Math.sin(Math.PI * k) * a.h + 14 * (1 - k);
     const k2 = Math.min(1, k + 0.04), x2 = a.x0 + (a.x1 - a.x0) * k2, y2 = a.y0 + (a.y1 - a.y0) * k2, h2 = Math.sin(Math.PI * k2) * a.h + 14 * (1 - k2);
     const p = toScr(x, y, h), q = toScr(x2, y2, h2), ang = Math.atan2(q[1] - p[1], q[0] - p[0]), L = 7 * cam.z;
-    ctx.beginPath(); ctx.moveTo(p[0] - Math.cos(ang) * L, p[1] - Math.sin(ang) * L); ctx.lineTo(p[0] + Math.cos(ang) * L, p[1] + Math.sin(ang) * L); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p[0] - Math.cos(ang) * L, p[1] - Math.sin(ang) * L); ctx.lineTo(p[0] + Math.cos(ang) * L * (TH === 'mh' && a.team === 'e' ? 1.8 : 1), p[1] + Math.sin(ang) * L * (TH === 'mh' && a.team === 'e' ? 1.8 : 1)); ctx.stroke();
   }
 }
 function drawBanners() {   // 每支部队头上一面旗：兵种 + 剩余人数，点它选中
@@ -654,7 +689,7 @@ function frame(now) {
   update(dt); if (S.pause) renderCards(); render();
   requestAnimationFrame(frame);
 }
-newGame();
+setTheme(TH); newGame();
 requestAnimationFrame(frame);
 </script>
 </body>
