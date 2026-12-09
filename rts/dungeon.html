@@ -6,15 +6,22 @@
 html,body{margin:0;height:100%;background:#050505;overflow:hidden;touch-action:none;font-family:sans-serif}
 canvas{display:block;width:100vw;height:100vh;image-rendering:pixelated}
 #hud{position:fixed;left:10px;top:8px;color:#e8d9a8;font:14px monospace;text-shadow:1px 1px #000;pointer-events:none}
+#gear{position:fixed;right:12px;top:12px;width:42px;height:42px;background:#0d0816;color:#f0d890;border:3px solid #b8923a;font-size:22px;cursor:pointer}
+#set{display:none;position:fixed;right:12px;top:62px;background:rgba(13,8,22,.95);border:3px solid #b8923a;color:#f0d890;font:14px monospace;padding:12px 16px;line-height:1.8}
+#set input{width:200px}#set small{color:#a89878}
 #msg{position:fixed;left:50%;top:14%;transform:translateX(-50%);text-align:center;color:#f0d890;font:bold 20px monospace;text-shadow:2px 2px #000;pointer-events:none;white-space:pre;background:rgba(18,12,30,.88);border:3px solid #b8923a;outline:2px solid #2a1f10;padding:10px 22px;display:none}
 </style></head><body>
-<canvas id="c"></canvas><div id="hud"></div><div id="msg"></div>
+<canvas id="c"></canvas>
+<button id="gear" onclick="document.getElementById('set').style.display=document.getElementById('set').style.display==='block'?'none':'block'">⚙</button>
+<div id="set"><b>设置</b><br>视角远近 <span id="zl"></span><br><input id="zr" type="range" min="0.4" max="1.4" step="0.05" oninput="setZoom(+this.value)"><br><small>近 ← → 远：数值越小看得越远<br>键盘 - / + 也可调</small></div><div id="hud"></div><div id="msg"></div>
 <script src="sprites/kgq_full.js"></script>
 <script>
 const cv=document.getElementById('c'),ctx=cv.getContext('2d'),hud=document.getElementById('hud'),msg=document.getElementById('msg');
 const TS=64,MW=44,MH=44,SC=0.8,TW=128,TH=64,WH=84;           // 格子像素、地图格数、人物缩放
 const DEBUG=/[?&]debug/.test(location.search);
-let W,H;function rs(){W=cv.width=Math.min(innerWidth,1280);H=cv.height=Math.round(W*innerHeight/innerWidth);}rs();addEventListener('resize',rs);
+let ZOOM=0.75;try{const z=parseFloat(localStorage.getItem('dgZoom'));if(z>=0.4&&z<=1.4)ZOOM=z;}catch(e){}
+let W,H,UW,UH;function rs(){UW=Math.min(innerWidth,1280);UH=Math.round(UW*innerHeight/innerWidth);W=cv.width=Math.round(UW/ZOOM);H=cv.height=Math.round(UH/ZOOM);}rs();addEventListener('resize',rs);
+function setZoom(z){ZOOM=Math.max(0.4,Math.min(1.4,z));try{localStorage.setItem('dgZoom',ZOOM);}catch(e){}rs();const r=document.getElementById('zr');if(r)r.value=ZOOM;const l=document.getElementById('zl');if(l)l.textContent=ZOOM.toFixed(2)+'×';}
 // ---------- 素材 ----------
 const DIRS=['E','SE','S','NE','N'],IMG={};
 function load(key,dir){ // key like p_arc
@@ -100,7 +107,7 @@ function drawChar(key,fr,dir,flip,x,y,alpha){
   ctx.drawImage(im,-ax*SC,-h+2,w,h);ctx.restore();}
 function drawDead(key,k,x,y,flip){const im=IMG[key+'/d'+k];if(!im||!im.width)return;ctx.save();ctx.translate(Math.round(x),Math.round(y));if(flip)ctx.scale(-1,1);ctx.drawImage(im,-im.width*SC/2,-im.height*SC+2,im.width*SC,im.height*SC);ctx.restore();}
 function roll(){if(hero&&hero.roll<=0&&!over){hero.roll=0.28;hero.inv=0.4;}}
-addEventListener('keydown',e=>{if(e.key===' '){e.preventDefault();roll();}if((e.key==='q'||e.key==='Q')&&hero.potions>0&&hero.hp<hero.max){hero.potions--;hero.hp=Math.min(hero.max,hero.hp+50);}if((e.key==='r'||e.key==='R')&&over){depth=1;over=false;msg.style.display='none';startLevel(null);}});
+addEventListener('keydown',e=>{if(e.key===' '){e.preventDefault();roll();}if((e.key==='q'||e.key==='Q')&&hero.potions>0&&hero.hp<hero.max){hero.potions--;hero.hp=Math.min(hero.max,hero.hp+50);}if(e.key==='-'||e.key==='_')setZoom(ZOOM-0.05);if(e.key==='='||e.key==='+')setZoom(ZOOM+0.05);if((e.key==='r'||e.key==='R')&&over){depth=1;over=false;msg.style.display='none';startLevel(null);}});
 function move(o,dx,dy,r){
   if(!solid(o.x+dx+Math.sign(dx)*r,o.y)&&!solid(o.x+dx+Math.sign(dx)*r,o.y-r*.8)&&!solid(o.x+dx+Math.sign(dx)*r,o.y+r*.8))o.x+=dx;
   if(!solid(o.x,o.y+dy+Math.sign(dy)*r)&&!solid(o.x-r*.8,o.y+dy+Math.sign(dy)*r)&&!solid(o.x+r*.8,o.y+dy+Math.sign(dy)*r))o.y+=dy;}
@@ -197,6 +204,7 @@ function frame(){
 }
 function panel(x,y,w,h){ctx.fillStyle='#0d0816';ctx.fillRect(x,y,w,h);ctx.strokeStyle='#b8923a';ctx.lineWidth=3;ctx.strokeRect(x+1.5,y+1.5,w-3,h-3);ctx.strokeStyle='#2a1f10';ctx.lineWidth=2;ctx.strokeRect(x-1,y-1,w+2,h+2);ctx.fillStyle='#d4aa4a';for(const [a,b] of [[x,y],[x+w,y],[x,y+h],[x+w,y+h]]){ctx.fillRect(a-3,b-3,6,6);}}
 function ui(){
+  ctx.save();ctx.scale(1/ZOOM,1/ZOOM);const W=UW,H=UH;
   panel(14,14,250,44);ctx.fillStyle='#f0d890';ctx.font='bold 14px monospace';ctx.textAlign='left';
   ctx.fillText(`第${depth}层  Lv${hero.lv}  击杀${hero.kills}`,26,32);ctx.fillStyle='#b8a888';ctx.font='12px monospace';ctx.fillText(`伤害${hero.dmg}  箭×${hero.shots}  药水[Q]×${hero.potions}`,26,50);
   const hx=76,hy=H-76;ctx.fillStyle='#0d0816';ctx.beginPath();ctx.arc(hx,hy,52,0,7);ctx.fill();ctx.save();ctx.beginPath();ctx.arc(hx,hy,48,0,7);ctx.clip();
@@ -204,9 +212,10 @@ function ui(){
   ctx.strokeStyle='#b8923a';ctx.lineWidth=5;ctx.beginPath();ctx.arc(hx,hy,51,0,7);ctx.stroke();ctx.strokeStyle='#2a1f10';ctx.lineWidth=2;ctx.beginPath();ctx.arc(hx,hy,55,0,7);ctx.stroke();
   ctx.fillStyle='#fff';ctx.font='bold 15px monospace';ctx.textAlign='center';ctx.fillText(hero.hp|0,hx,hy+5);
   if(joy){const r=cv.getBoundingClientRect();ctx.strokeStyle='rgba(255,255,255,.3)';ctx.lineWidth=3;ctx.beginPath();ctx.arc((joy.x0-r.left)*W/r.width,(joy.y0-r.top)*H/r.height,40,0,7);ctx.stroke();}
+  ctx.restore();
 }
 function draw(){frame();}
 let last=performance.now();
 function loop(n){const dt=Math.min(0.05,(n-last)/1000);last=n;update(dt);draw();requestAnimationFrame(loop);}
-Promise.all([load('p_arc'),load('e_inf'),load('e_arc'),load('e_cav')]).then(()=>{startLevel(null);if(DEBUG)window.G={get hero(){return hero},get mons(){return mons},tp(x,y){hero.x=x;hero.y=y;cam.x=sx(x,y);cam.y=sy(x,y);}};requestAnimationFrame(loop);});
+setZoom(ZOOM);Promise.all([load('p_arc'),load('e_inf'),load('e_arc'),load('e_cav')]).then(()=>{startLevel(null);if(DEBUG)window.G={get hero(){return hero},get mons(){return mons},tp(x,y){hero.x=x;hero.y=y;cam.x=sx(x,y);cam.y=sy(x,y);}};requestAnimationFrame(loop);});
 </script></body></html>
