@@ -170,10 +170,12 @@ function setTheme(th) {
 const GRASS = new Image(); GRASS.src = '../assets/ground/grass.jpg';
 const GRASS_G = new Image(); GRASS_G.src = 'sprites/grass_green.jpg';   // 三国用鲜绿草地
 const DIRT = new Image(); DIRT.src = '../assets/ground/dirt.jpg';
-const GRASS_K = new Image(); GRASS_K.src = 'sprites/kg/grass.png';   // kg：像素草地瓦片
-const DIRT_K = new Image(); DIRT_K.src = 'sprites/kg/dirt.png';
-const STONE_K = new Image(); STONE_K.src = 'sprites/kg/stone.png';   // kg 默认石板地；?g=grass 换回像素草地
-let KSTONE = false; try { KSTONE = new URLSearchParams(location.search).get('g') !== 'grass'; } catch (e) { }
+// kg 画风的地面/树木色调：?g=a 暗橄榄草地(默认) / c 暖褐干土 / stone 石板 / grass 原色像素草地
+let KGM = 'a'; try { KGM = new URLSearchParams(location.search).get('g') || 'a'; } catch (e) { }
+const KDIR = KGM === 'a' ? 'sprites/kg/g_a/' : KGM === 'c' ? 'sprites/kg/g_c/' : 'sprites/kg/', KTREE = KGM === 'a' ? 'sprites/kg/trees_a/' : KGM === 'c' ? 'sprites/kg/trees_c/' : 'sprites/kg/trees/';
+const KPATCH = KGM === 'a' || KGM === 'grass';   // 是否在地面上画泥地块
+const GRASS_K = new Image(); GRASS_K.src = KDIR + (KGM === 'a' || KGM === 'c' ? 'ground.png' : KGM === 'stone' ? 'stone.png' : 'grass.png');
+const DIRT_K = new Image(); DIRT_K.src = KGM === 'a' ? 'sprites/kg/g_a/patch.png' : 'sprites/kg/dirt.png';
 const sect = a => { const s = ((Math.round(Math.atan2(Math.sin(a) * SQ, Math.cos(a)) / (Math.PI / 4)) % 8) + 8) % 8; return H8[s]; };
 
 // ===== 兵种 =====
@@ -685,9 +687,9 @@ let pat = null, patD = null, patTh = null;
 function drawGround() {
   ctx.save();
   ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z * SQ, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z * SQ));
-  const KG = TH === 'kg', G = KG ? (KSTONE ? STONE_K : GRASS_K) : TH === 'mh' || TH === 'old' || TH === 'fx' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patD = null; patTh = TH; }
+  const KG = TH === 'kg', G = KG ? GRASS_K : TH === 'mh' || TH === 'old' || TH === 'fx' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patD = null; patTh = TH; }
   if (!pat && ready(G)) { pat = ctx.createPattern(G, 'repeat'); if (KG) try { pat.setTransform(new DOMMatrix().scale(0.4)); } catch (e) { } }
-  const DT = KG ? (KSTONE ? null : DIRT_K) : DIRT;
+  const DT = KG ? (KPATCH ? DIRT_K : null) : DIRT;
   if (!patD && DT && ready(DT)) { patD = ctx.createPattern(DT, 'repeat'); if (KG) try { patD.setTransform(new DOMMatrix().scale(0.4)); } catch (e) { } }
   if (KG) ctx.imageSmoothingEnabled = false;   // 像素瓦片：硬边，不糊
   ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
@@ -753,8 +755,8 @@ const TREEIMG = {};   // AI 出图到了以后放 sprites/trees/{种类}_{状态
 for (let k = 0; k < 4; k++) for (const st of ['ok', 'hurt', 'log', 'stump']) { const im = new Image(); im.src = `sprites/trees/${k}_${st}.png`; TREEIMG[k + st] = im; }
 for (const nm of ['bush0', 'bush1', 'rock0', 'rock1']) { const im = new Image(); im.src = `sprites/trees/${nm}.png`; TREEIMG[nm] = im; }
 const TREEIMG_K = {};   // kg 画风的树木/灌木/石头
-for (let k = 0; k < 4; k++) for (const st of ['ok', 'hurt', 'log', 'stump']) { const im = new Image(); im.src = `sprites/kg/trees/${k}_${st}.png`; TREEIMG_K[k + st] = im; }
-for (const nm of ['bush0', 'bush1', 'rock0', 'rock1']) { const im = new Image(); im.src = `sprites/kg/trees/${nm}.png`; TREEIMG_K[nm] = im; }
+for (let k = 0; k < 4; k++) for (const st of ['ok', 'hurt', 'log', 'stump']) { const im = new Image(); im.src = `${KTREE}${k}_${st}.png`; TREEIMG_K[k + st] = im; }
+for (const nm of ['bush0', 'bush1', 'rock0', 'rock1']) { const im = new Image(); im.src = `${KTREE}${nm}.png`; TREEIMG_K[nm] = im; }
 const TI = () => TH === 'kg' ? TREEIMG_K : TREEIMG, TM = () => TH === 'kg' ? window.TREEMETA_KG : window.TREEMETA;
 function drawProp(o) {   // 灌木、石头：只是装饰
   const z = cam.z, p = toScr(o.x, o.y, VIS * Hgt(o.x, o.y)), im = TI()[o.prop], M = TM() && TM()[o.prop]; if (!ready(im) || !M || p[0] < -60 || p[0] > W + 60 || p[1] < -60 || p[1] > H + 40) return;
