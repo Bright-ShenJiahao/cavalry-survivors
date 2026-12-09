@@ -169,6 +169,8 @@ function setTheme(th) {
 const GRASS = new Image(); GRASS.src = '../assets/ground/grass.jpg';
 const GRASS_G = new Image(); GRASS_G.src = 'sprites/grass_green.jpg';   // 三国用鲜绿草地
 const DIRT = new Image(); DIRT.src = '../assets/ground/dirt.jpg';
+const GRASS_K = new Image(); GRASS_K.src = 'sprites/kg/grass.png';   // kg：像素草地瓦片
+const DIRT_K = new Image(); DIRT_K.src = 'sprites/kg/dirt.png';
 const sect = a => { const s = ((Math.round(Math.atan2(Math.sin(a) * SQ, Math.cos(a)) / (Math.PI / 4)) % 8) + 8) % 8; return H8[s]; };
 
 // ===== 兵种 =====
@@ -680,13 +682,29 @@ let pat = null, patD = null, patTh = null;
 function drawGround() {
   ctx.save();
   ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z * SQ, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z * SQ));
-  const G = TH === 'mh' || TH === 'old' || TH === 'fx' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patTh = TH; }
-  if (!pat && ready(G)) pat = ctx.createPattern(G, 'repeat');
-  if (!patD && ready(DIRT)) patD = ctx.createPattern(DIRT, 'repeat');
+  const KG = TH === 'kg', G = KG ? GRASS_K : TH === 'mh' || TH === 'old' || TH === 'fx' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patD = null; patTh = TH; }
+  if (!pat && ready(G)) { pat = ctx.createPattern(G, 'repeat'); if (KG) try { pat.setTransform(new DOMMatrix().scale(0.8)); } catch (e) { } }
+  const DT = KG ? DIRT_K : DIRT;
+  if (!patD && ready(DT)) { patD = ctx.createPattern(DT, 'repeat'); if (KG) try { patD.setTransform(new DOMMatrix().scale(0.8)); } catch (e) { } }
+  if (KG) ctx.imageSmoothingEnabled = false;   // 像素瓦片：硬边，不糊
   ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
   if (patD) {   // 几块踩秃的地
-    ctx.globalAlpha = 0.55; ctx.fillStyle = patD;
-    for (const [x, y, r] of [[1500, 1400, 160], [2200, 1450, 190], [1850, 1300, 110], [2000, 1700, 90], [700, 2000, 150], [2900, 900, 170], [3200, 1900, 120], [400, 400, 140]]) { ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.8, 0.3, 0, TAU); ctx.fill(); }
+    ctx.globalAlpha = KG ? 1 : 0.55; ctx.fillStyle = patD;
+    for (const [x, y, r] of [[1500, 1400, 160], [2200, 1450, 190], [1850, 1300, 110], [2000, 1700, 90], [700, 2000, 150], [2900, 900, 170], [3200, 1900, 120], [400, 400, 140]]) {
+      ctx.beginPath();
+      if (!KG) ctx.ellipse(x, y, r, r * 0.8, 0.3, 0, TAU);
+      else {   // 像素风：边缘按6格阶梯状取整，不用平滑椭圆
+        const Q = 6; let px = null, py = null;
+        for (let i = 0; i <= 72; i++) {
+          const t = i / 72 * TAU, w = 1 + 0.12 * Math.sin(t * 3 + x) + 0.08 * Math.sin(t * 5 + y), ex = r * w * Math.cos(t), ey = r * 0.8 * w * Math.sin(t);
+          const c = Math.cos(0.3), sn = Math.sin(0.3), qx = Math.round((x + ex * c - ey * sn) / Q) * Q, qy = Math.round((y + ex * sn + ey * c) / Q) * Q;
+          if (px === null) ctx.moveTo(qx, qy); else { if (qx !== px && qy !== py) ctx.lineTo(qx, py); ctx.lineTo(qx, qy); }
+          px = qx; py = qy;
+        }
+        ctx.closePath();
+      }
+      ctx.fill();
+    }
     ctx.globalAlpha = 1;
   }
   ctx.fillStyle = 'rgba(0,0,0,.25)';   // 战场外面压暗
