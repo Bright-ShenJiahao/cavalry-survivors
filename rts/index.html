@@ -171,6 +171,8 @@ const GRASS_G = new Image(); GRASS_G.src = 'sprites/grass_green.jpg';   // 三�
 const DIRT = new Image(); DIRT.src = '../assets/ground/dirt.jpg';
 const GRASS_K = new Image(); GRASS_K.src = 'sprites/kg/grass.png';   // kg：像素草地瓦片
 const DIRT_K = new Image(); DIRT_K.src = 'sprites/kg/dirt.png';
+const STONE_K = new Image(); STONE_K.src = 'sprites/kg/stone.png';   // kg 默认石板地；?g=grass 换回像素草地
+let KSTONE = false; try { KSTONE = new URLSearchParams(location.search).get('g') !== 'grass'; } catch (e) { }
 const sect = a => { const s = ((Math.round(Math.atan2(Math.sin(a) * SQ, Math.cos(a)) / (Math.PI / 4)) % 8) + 8) % 8; return H8[s]; };
 
 // ===== 兵种 =====
@@ -682,10 +684,10 @@ let pat = null, patD = null, patTh = null;
 function drawGround() {
   ctx.save();
   ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z * SQ, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z * SQ));
-  const KG = TH === 'kg', G = KG ? GRASS_K : TH === 'mh' || TH === 'old' || TH === 'fx' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patD = null; patTh = TH; }
+  const KG = TH === 'kg', G = KG ? (KSTONE ? STONE_K : GRASS_K) : TH === 'mh' || TH === 'old' || TH === 'fx' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patD = null; patTh = TH; }
   if (!pat && ready(G)) { pat = ctx.createPattern(G, 'repeat'); if (KG) try { pat.setTransform(new DOMMatrix().scale(0.8)); } catch (e) { } }
-  const DT = KG ? DIRT_K : DIRT;
-  if (!patD && ready(DT)) { patD = ctx.createPattern(DT, 'repeat'); if (KG) try { patD.setTransform(new DOMMatrix().scale(0.8)); } catch (e) { } }
+  const DT = KG ? (KSTONE ? null : DIRT_K) : DIRT;
+  if (!patD && DT && ready(DT)) { patD = ctx.createPattern(DT, 'repeat'); if (KG) try { patD.setTransform(new DOMMatrix().scale(0.8)); } catch (e) { } }
   if (KG) ctx.imageSmoothingEnabled = false;   // 像素瓦片：硬边，不糊
   ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
   if (patD) {   // 几块踩秃的地
