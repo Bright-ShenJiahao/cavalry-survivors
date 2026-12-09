@@ -685,9 +685,9 @@ function drawGround() {
   ctx.save();
   ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z * SQ, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z * SQ));
   const KG = TH === 'kg', G = KG ? (KSTONE ? STONE_K : GRASS_K) : TH === 'mh' || TH === 'old' || TH === 'fx' ? GRASS : GRASS_G; if (patTh !== TH) { pat = null; patD = null; patTh = TH; }
-  if (!pat && ready(G)) { pat = ctx.createPattern(G, 'repeat'); if (KG) try { pat.setTransform(new DOMMatrix().scale(0.8)); } catch (e) { } }
+  if (!pat && ready(G)) { pat = ctx.createPattern(G, 'repeat'); if (KG) try { pat.setTransform(new DOMMatrix().scale(0.4)); } catch (e) { } }
   const DT = KG ? (KSTONE ? null : DIRT_K) : DIRT;
-  if (!patD && DT && ready(DT)) { patD = ctx.createPattern(DT, 'repeat'); if (KG) try { patD.setTransform(new DOMMatrix().scale(0.8)); } catch (e) { } }
+  if (!patD && DT && ready(DT)) { patD = ctx.createPattern(DT, 'repeat'); if (KG) try { patD.setTransform(new DOMMatrix().scale(0.4)); } catch (e) { } }
   if (KG) ctx.imageSmoothingEnabled = false;   // 像素瓦片：硬边，不糊
   ctx.fillStyle = pat || '#4a5a2a'; ctx.fillRect(-800, -800, FIELD.w + 1600, FIELD.h + 1600);
   if (patD) {   // 几块踩秃的地
@@ -696,7 +696,7 @@ function drawGround() {
       ctx.beginPath();
       if (!KG) ctx.ellipse(x, y, r, r * 0.8, 0.3, 0, TAU);
       else {   // 像素风：边缘按6格阶梯状取整，不用平滑椭圆
-        const Q = 6; let px = null, py = null;
+        const Q = 6.4; let px = null, py = null;
         for (let i = 0; i <= 72; i++) {
           const t = i / 72 * TAU, w = 1 + 0.12 * Math.sin(t * 3 + x) + 0.08 * Math.sin(t * 5 + y), ex = r * w * Math.cos(t), ey = r * 0.8 * w * Math.sin(t);
           const c = Math.cos(0.3), sn = Math.sin(0.3), qx = Math.round((x + ex * c - ey * sn) / Q) * Q, qy = Math.round((y + ex * sn + ey * c) / Q) * Q;
