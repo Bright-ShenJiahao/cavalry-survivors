@@ -85,6 +85,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d2a14;font-family:"P
 <script src="../assets/spara/meta.js"></script>
 <script src="../assets/immortal/meta.js"></script>
 <script src="sprites/sgq_full.js"></script>
+<script src="sprites/kgq_full.js"></script>
 <script src="sprites/trees/meta.js"></script>
 <script>
 'use strict';
@@ -151,9 +152,11 @@ const THEMES = {
   px: { side: ['蜀军', '魏军'], p: { inf: '长枪兵', arc: '弓手', cav: '骑兵' }, e: { inf: '刀盾兵', arc: '弩手', cav: '重骑兵' } },
   old: { side: ['我军', '敌军'], p: { inf: '长矛兵', arc: '弓手', cav: '骑兵' }, e: { inf: '长矛兵', arc: '弓手', cav: '骑兵' } },
   fx: { side: ['王国骑士', '哥布林'], p: { inf: '长矛兵', arc: '弓手', cav: '重装骑士' }, e: { inf: '长矛兵', arc: '弓手', cav: '哥布林骑士' } },
+  kg: { side: ['蓝军', '红军'], p: { inf: '步兵', arc: '弓手', cav: '重装骑士' }, e: { inf: '步兵', arc: '弓手', cav: '重装骑士' } },   // 新画风试看：?th=kg
   mh: { side: ['王国', '兽人'], p: { inf: '王国枪兵', arc: '长弓手', cav: '重甲骑士' }, e: { inf: '兽人斧兵', arc: '投矛手', cav: '狼骑兵' } },
 };
 let TH = 'sg';   // 画风已定：三国Q版
+try { const q = new URLSearchParams(location.search).get('th'); if (q && THEMES[q]) TH = q; } catch (e) { }   // ?th=kg 试看新画风
 if (!THEMES[TH]) TH = 'sg';   // 定稿：三国Q版（8方向动画）
 function setTheme(th) {
   TH = th; try { localStorage.setItem('rtsTheme', th); } catch (e) { }

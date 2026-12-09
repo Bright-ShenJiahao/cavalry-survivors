@@ -261,7 +261,7 @@ function startBattle(kind, ref, enemy, extraG) {
   save();
   localStorage.setItem('sbBattle', JSON.stringify({ id, p: Object.assign({}, G.army), e: enemy, pg, eg: extraG || [], terrain: terr, seed: ri(1, 99999) }));
   localStorage.removeItem('sbResult');
-  location.href = 'index.html?sb' + (DEBUG ? '&debug' : '');
+  location.href = 'index.html?sb' + (DEBUG ? '&debug' : '') + (new URLSearchParams(location.search).get('th') ? '&th=' + new URLSearchParams(location.search).get('th') : '');
 }
 function applyResult() {
   let r = null; try { r = JSON.parse(localStorage.getItem('sbResult') || 'null'); } catch (e) { }
